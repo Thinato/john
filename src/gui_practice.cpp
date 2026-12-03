@@ -154,8 +154,8 @@ static void rowText(ImVec4 col, const std::string& text) {
 
 // The mic level meter (#110), draw only: grey under the noise gate, green over it, a marker at the gate and the peak
 // tick. Click or drag moves the gate, the same setting as Settings > Noise gate.
-static void levelMeter(App& a) {
-  const float w = 140, h = ImGui::GetFrameHeight();
+static void levelMeter(App& a, float w) {
+  const float h = ImGui::GetFrameHeight();
   const ImVec2 p = ImGui::GetCursorScreenPos();
   ImGui::InvisibleButton("##level", {w, h});
   if (ImGui::IsItemActive()) a.set.gate = gateAt((ImGui::GetIO().MousePos.x - p.x) / w);
@@ -175,6 +175,16 @@ static void levelMeter(App& a) {
   dl->AddTriangleFilled({t - 4, p.y}, {t + 4, p.y}, {t, p.y + 5}, ink);
 }
 
+// SameLine when the next control (w px wide) fits in what's left of the row, otherwise it starts the next row (#112).
+// Returns the width to give it: w, or the whole row when even that is narrower.
+static float sameLineFits(float w) {
+  ImGui::SameLine();
+  if (w > ImGui::GetContentRegionAvail().x) ImGui::NewLine();
+  return std::min(w, ImGui::GetContentRegionAvail().x);
+}
+static float buttonW(const std::string& label) { return ImGui::CalcTextSize(label.c_str(), nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2; }
+static float checkW(const std::string& label) { return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(label.c_str(), nullptr, true).x; }
+
 void transportBar(App& a) {
   bool playing = a.audio.playing();
   bool space = ImGui::IsKeyPressed(ImGuiKey_Space, false) && !ImGui::GetIO().WantTextInput;
@@ -183,16 +193,14 @@ void transportBar(App& a) {
     else startPlayback(a, startOrder(a), a.set.countIn);
   }
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", a.set.countIn ? tr("Space. Starts from the selected note, after a one-bar count-in.") : tr("Space. Starts from the selected note."));
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(170);
+  ImGui::SetNextItemWidth(sameLineFits(170));
   ImGui::SliderFloat("##bpm", &a.bpm, 40, 220, tr("tempo %.0f"));
   if (ImGui::IsItemDeactivatedAfterEdit() && playing) restartHere(a);  // with the new tempo
   if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Quarter notes per minute (song tempo: %s)"), a.song->tempo ? std::to_string(a.song->tempo).c_str() : tr("not set"));
-  ImGui::SameLine();
   auto soundName = [&](const std::string& id) { return instName(id, a.set.whistle, a.set.harp); };
   std::string songSound = trf("%s (mine)", instName(myInstrument(a.set)).c_str());
   std::string soundLabel = trf("sound: %s", (a.set.sound.empty() ? songSound : soundName(a.set.sound)).c_str());
-  ImGui::SetNextItemWidth(std::max(170.0f, ImGui::CalcTextSize(soundLabel.c_str()).x + ImGui::GetFrameHeight() + ImGui::GetStyle().FramePadding.x * 2));  // longer in Portuguese
+  ImGui::SetNextItemWidth(sameLineFits(std::max(170.0f, ImGui::CalcTextSize(soundLabel.c_str()).x + ImGui::GetFrameHeight() + ImGui::GetStyle().FramePadding.x * 2)));  // longer in Portuguese
   if (ImGui::BeginCombo("##sound", soundLabel.c_str())) {
     if (ImGui::Selectable(songSound.c_str(), a.set.sound.empty())) { a.set.sound.clear(); if (playing) restartHere(a); }
     for (auto& id : SOUNDS)
@@ -200,13 +208,12 @@ void transportBar(App& a) {
     ImGui::EndCombo();
   }
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Which instrument plays the tune (saved, also in Settings). The notes sound in your instrument's octave."));
-  ImGui::SameLine();
+  sameLineFits(checkW(L("Melody")));
   bool melody = a.audio.melody;
   if (ImGui::Checkbox(L("Melody").c_str(), &melody)) a.audio.melody = melody;
-  ImGui::SameLine();
+  sameLineFits(checkW(L("Metronome")));
   ImGui::Checkbox(L("Metronome").c_str(), &a.set.metronome);
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(90);
+  ImGui::SetNextItemWidth(sameLineFits(90));
   ImGui::SliderFloat("##vol", &a.set.volume, 0, 1, tr("volume %.1f"));
 
   // microphone row
@@ -218,26 +225,26 @@ void transportBar(App& a) {
     a.micLast = a.audio.micSamples(), a.level = 0, a.peak = {}, a.hints = {}, a.noiseTake.reset();  // the mic may already be open (Find my range)
   }
   if (a.listen) {
+    const std::string autoLabel = std::string(a.noiseTake ? tr("Cancel") : tr("Auto")) + "###auto";
+    const float autoW = ImGui::GetStyle().ItemSpacing.x + buttonW(autoLabel);  // the meter and Auto stay together
+    levelMeter(a, std::max(40.0f, sameLineFits(140 + autoW) - autoW));
     ImGui::SameLine();
-    levelMeter(a);
-    ImGui::SameLine();
-    if (ImGui::Button((std::string(a.noiseTake ? tr("Cancel") : tr("Auto")) + "###auto").c_str())) {  // cancel: the device may have stopped
+    if (ImGui::Button(autoLabel.c_str())) {  // cancel: the device may have stopped
       if (a.noiseTake) a.noiseTake.reset();
       else a.noiseTake.emplace(a.audio.micRate());
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Stay quiet for a second: sets the noise gate just above the room noise."));
   }
-  ImGui::SameLine();
+  sameLineFits(checkW(L("Wait for me")));
   if (ImGui::RadioButton(L("Wait for me").c_str(), a.mode == App::Wait)) { a.mode = App::Wait; resetPractice(a); }
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The cursor waits on each note until you play it in tune."));
-  ImGui::SameLine();
+  sameLineFits(checkW(L("Play along")));
   if (ImGui::RadioButton(L("Play along").c_str(), a.mode == App::PlayAlong)) a.mode = App::PlayAlong;
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Press Play and play with the backing. Notes turn green (right), red (wrong) or orange (wrong octave).\nUse headphones, or untick Melody and follow the metronome, so the mic doesn't hear the backing."));
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(110);
+  ImGui::SetNextItemWidth(sameLineFits(110));
   ImGui::SliderFloat("##tol", &a.set.tolerance, 10, 100, tr("tolerance %.0fc"));
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("How far from the note (in cents, 100 = a semitone) still counts as right."));
-  ImGui::SameLine();
+  sameLineFits(buttonW(L("Reset marks")));
   if (ImGui::Button(L("Reset marks").c_str())) resetPractice(a);
   if (ImGui::BeginPopupContextItem("calib")) {
     ImGui::SliderFloat(L("mic gate").c_str(), &a.set.gate, 0.001f, 0.1f, "%.3f", ImGuiSliderFlags_Logarithmic);
