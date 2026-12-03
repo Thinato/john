@@ -1,7 +1,7 @@
 #!/bin/sh
 # Snapshot the viewer to a PNG, no patching: scripts/snap.sh <out.png> [VAR=value...]
 #   scripts/snap.sh /tmp/s.png JOHN_SNAPSHOT_SONG=down-by-the-sally-gardens JOHN_SNAPSHOT_CURSOR=12
-# The variables (JOHN_SNAPSHOT_SONG, _OPEN, _HOVER, _CURSOR, _MIC, _FRAMES, or JOHN_HOME=<dir> for your own data
+# The variables (JOHN_SNAPSHOT_SONG, _OPEN, _HOVER, _CURSOR, _MIC, _LEVEL, _WIDTH, _FRAMES, or JOHN_HOME=<dir> for your own data
 # folder) are in kb/notes/gui-snapshot-convert-full-image.md. Without JOHN_HOME the data folder is new each run, at
 # the same path (the path shows in the image): the bundled lessons plus the demo/ songs. Build first: cmake --build build.
 set -eu

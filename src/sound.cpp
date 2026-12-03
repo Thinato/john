@@ -292,4 +292,43 @@ std::optional<Instrument> myVoice(const Instrument& preset, int a, int b) {
   return in;
 }
 
+float levelDb(float level) { return level > 0 ? std::max(METER_MIN_DB, 20 * std::log10(level)) : METER_MIN_DB; }
+float meterPos(float level) { return std::min(1.0f, 1 - levelDb(level) / METER_MIN_DB); }
+float gateAt(float pos) { return std::clamp(std::pow(10.0f, (1 - pos) * METER_MIN_DB / 20), GATE_MIN, GATE_MAX); }
+
+void PeakHold::update(float level, long long samples, int rate) {
+  held += samples;
+  if (held > rate) peak *= std::pow(10.0f, -float(std::min(held - rate, samples)) / rate);  // -20 dB per second
+  if (level >= peak) peak = level, held = 0;
+}
+
+void NoiseTake::add(const float* x, int n) {
+  const int skipped = (int)std::clamp(skip - got, 0LL, (long long)n);
+  got += n;
+  x += skipped, n -= skipped;
+  // 1024-sample stretches: a frame's batch varies with the frame rate, the stretch doesn't (a short batch is one stretch)
+  for (int i = 0; i + 1024 <= n; i += 512) stretches.push_back(rms(x + i, 1024));
+  if (n < 1024 && n > 0) stretches.push_back(rms(x, n));
+}
+float NoiseTake::gate() const {
+  if (stretches.empty()) return GATE_MIN;
+  std::vector<float> v = stretches;
+  auto p90 = v.begin() + v.size() * 9 / 10;
+  std::nth_element(v.begin(), p90, v.end());
+  return std::clamp(*p90 * 2, GATE_MIN, GATE_MAX);
+}
+
+MicHint MicHints::update(float level, float gate, bool pitched, long long samples, int rate) {
+  const double dt = rate > 0 ? double(samples) / rate : 0;
+  const bool over = level > gate;
+  if (over && pitched) near = noNote = 0;  // a note heard
+  else if (over) near = 0, noNote = std::min(4.0, noNote + dt);
+  else {
+    noNote = std::max(0.0, noNote - dt / 4);
+    near = pitched && level >= gate / 2 ? std::min(2.0, near + dt) : std::max(0.0, near - dt / 4);
+  }
+  return hint();
+}
+MicHint MicHints::hint() const { return noNote >= 3 ? MicHint::NoNote : near >= 1 ? MicHint::TooQuiet : MicHint::None; }
+
 }  // namespace john

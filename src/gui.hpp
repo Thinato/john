@@ -111,6 +111,12 @@ struct App {
   int frames = 0, hits = 0, octs = 0;
   float heard = 0;              // written MIDI heard on the mic (fractional), 0 = nothing
   double silentFor = 0;
+  // mic level meter (#110): the logic is in sound.cpp
+  float level = 0;                     // RMS of the last analysis window
+  PeakHold peak;
+  MicHints hints;
+  std::optional<NoiseTake> noiseTake;  // Auto: listening to the room
+  long long micLast = 0;               // micSamples() at the last frame: what's new
 
   // ---- Find my range (#87, rangeWindow): a take of the lowest, then the highest comfortable note ----
   bool showRange = false;

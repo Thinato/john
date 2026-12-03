@@ -78,7 +78,7 @@ static void writeSnapshot(const char* snapshot, int w, int h) {
 
 // JOHN_SNAPSHOT_* (dev aid, read once and only with JOHN_SNAPSHOT): the state to snapshot, set without clicking.
 // How to snapshot each window: kb/notes/gui-snapshot-convert-full-image.md, scripts/snap.sh.
-struct Snap { int frames = 5, cursor = -1; std::vector<float> mic; };
+struct Snap { int frames = 5, cursor = -1; std::vector<float> mic, level; };
 
 static Snap snapSetup(App& a) {
   auto env = [](const char* k) { const char* v = std::getenv(k); return std::string(v ? v : ""); };
@@ -113,6 +113,8 @@ static Snap snapSetup(App& a) {
   if (a.showRange)  // one Hz per take: lowest, highest
     for (size_t i = 0; i < 2 && i < sn.mic.size(); i++) a.rangeNote[i] = sungNote({sn.mic[i]});
   else if (!sn.mic.empty()) a.listen = true, a.mode = App::PlayAlong;  // never opens the mic: snapFrame() fills in what it heard
+  for (auto& v : list(env("JOHN_SNAPSHOT_LEVEL"))) sn.level.push_back(std::strtof(v.c_str(), nullptr));
+  if (!sn.level.empty()) a.listen = true;  // the meter, without opening the mic
   return sn;
 }
 
@@ -138,6 +140,17 @@ static void snapFrame(App& a, const Snap& sn) {
   a.heard = heard(sn.mic.back());
 }
 
+// JOHN_SNAPSHOT_LEVEL, after snapFrame(): the meter's level (and peak), held for 5 s with JOHN_SNAPSHOT_MIC's last pitch,
+// so the hint is the one the core gives for it. Under the gate that pitch isn't heard, only "too quiet".
+static void snapLevel(App& a, const Snap& sn) {
+  if (sn.level.empty()) return;
+  a.level = sn.level[0], a.peak.peak = sn.level.back();
+  const bool pitched = !sn.mic.empty() && sn.mic.back() > 0;
+  if (a.level <= a.set.gate) a.heard = 0;
+  a.hints = {};
+  for (int k = 0; k < 5; k++) a.hints.update(a.level, a.set.gate, pitched, a.audio.micRate(), a.audio.micRate());
+}
+
 int main() {
   try { installSongs(lessonsDir()); } catch (...) {}
 #ifdef __EMSCRIPTEN__
@@ -150,7 +163,8 @@ int main() {
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
   glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 #endif
-  GLFWwindow* win = glfwCreateWindow(1400, 900, "John", nullptr, nullptr);
+  const char* snapW = std::getenv("JOHN_SNAPSHOT") ? std::getenv("JOHN_SNAPSHOT_WIDTH") : nullptr;  // a narrow window
+  GLFWwindow* win = glfwCreateWindow(snapW ? std::max(400, std::atoi(snapW)) : 1400, 900, "John", nullptr, nullptr);
   if (!win) return 1;
 #ifdef __EMSCRIPTEN__
   emscripten_glfw_make_canvas_resizable(win, "window", nullptr);  // the canvas fills the browser window
@@ -201,7 +215,7 @@ int main() {
     ImGui::NewFrame();
     try { poll(a); } catch (const std::exception&) {}  // e.g. data folder briefly unavailable; retry next poll
     practiceUpdate(a, io.DeltaTime);
-    if (snapshot) snapFrame(a, sn);
+    if (snapshot) snapFrame(a, sn), snapLevel(a, sn);
     if (a.set.light != light) { light = a.set.light; light ? ImGui::StyleColorsLight() : ImGui::StyleColorsDark(); }
     if (!a.busy) {  // the transcription thread reads them (tr(), keyName())
       if (a.set.language != lang) applyLanguage(lang = a.set.language);

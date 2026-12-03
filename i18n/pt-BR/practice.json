@@ -32,5 +32,11 @@
  "no sound from the mic: allow microphone access for this app/terminal in System Settings > Privacy & Security": "nenhum som do microfone: permita o acesso ao microfone para este app/terminal em Ajustes do Sistema > Privacidade e Segurança",
  "listening...": "ouvindo...",
  "Done! Well played.": "Pronto! Muito bem tocado.",
- "%d/%d right": "%d/%d certas"
+ "%d/%d right": "%d/%d certas",
+ "Mic level. Sounds under the marker (noise gate, %.0f dB) are ignored: click or drag to move it, from -60 to -20 dB (also in Settings). The right third is the loud range.": "Nível do mic. Sons abaixo do marcador (limiar de ruído, %.0f dB) são ignorados: clique ou arraste para movê-lo, de -60 a -20 dB (também em Configurações). O terço da direita é a faixa dos sons altos.",
+ "Auto": "Auto",
+ "Stay quiet for a second: sets the noise gate just above the room noise.": "Fique em silêncio por um segundo: põe o limiar de ruído logo acima do ruído do ambiente.",
+ "measuring the room noise: stay quiet...": "medindo o ruído do ambiente: fique em silêncio...",
+ "too quiet: drag the marker left, or raise the input volume in your system's sound settings": "baixo demais: arraste o marcador para a esquerda ou aumente o volume de entrada nas configurações de som do sistema",
+ "sound, but no note in the range of %s (other sounds? or check My instrument in Settings)": "há som, mas nenhuma nota na extensão de %s (outros sons? ou confira Meu instrumento em Configurações)"
 }

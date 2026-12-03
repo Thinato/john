@@ -18,6 +18,8 @@ Checking a GUI change visually (no screenshots of the user's screen are allowed)
 | `JOHN_SNAPSHOT_HOVER=<event>` | moves the fake mouse onto that note: highlight and tooltip as if hovered |
 | `JOHN_SNAPSHOT_CURSOR=<event>` | the play-along cursor and the lyric highlight on that event |
 | `JOHN_SNAPSHOT_MIC=<Hz,...>` | with `range-test`: the low and high take's pitch (`sungNote()`). Otherwise play-along with the mic "on": the k-th Hz grades the k-th note played (`judgeNote()`, 0 = silence), the last is the "hearing" readout. The real mic is never opened. |
+| `JOHN_SNAPSHOT_LEVEL=<rms>[,<peak>]` | the mic "on" with the level meter at this level (RMS, the gate's unit; default gate 0.01) and peak tick (#110). The level and `JOHN_SNAPSHOT_MIC`'s last pitch are fed to `MicHints` as if held 5 s, so the hint is the core's: a pitch just under the gate (within 6 dB) gives *too quiet* (the gate hides the note), over the gate with a pitch shows it heard, without one gives *no note*, anything else "listening...". |
+| `JOHN_SNAPSHOT_WIDTH=<px>` | the window's width instead of 1400 (at least 400): check that rows wrap in a narrow window |
 | `JOHN_SNAPSHOT_FRAMES=<n>` | write frame n instead of 5 (worker threads, auto-resizing windows) |
 
 Event indexes are positions in the song's `events` array (`get_song`, or the JSON).
@@ -31,6 +33,7 @@ Snapshot mode can't click, so PRs #95, #96 and #98 patched the code to open wind
 - Find my range: a home whose `settings.json` is `{"instrument":"voice-alto"}`, then `JOHN_HOME=<home> JOHN_SNAPSHOT_OPEN=range-test JOHN_SNAPSHOT_MIC=174.6,698.5` (F3, F5). States reached only by Sing or Save (listening, errors) still need a local patch.
 - Tooltip: `JOHN_SNAPSHOT_SONG=the-silver-spear JOHN_SNAPSHOT_HOVER=6`. Lyric highlight: `JOHN_SNAPSHOT_SONG=down-by-the-sally-gardens JOHN_SNAPSHOT_CURSOR=11`.
 - Play-along marks: `JOHN_SNAPSHOT_SONG=the-silver-spear JOHN_SNAPSHOT_MIC=440,370,440,880,440,466,0,494`.
+- Mic meter and hints: `JOHN_SNAPSHOT_LEVEL=0.006,0.008 JOHN_SNAPSHOT_MIC=880` (too quiet), `=0.05,0.08 JOHN_SNAPSHOT_MIC=880` (heard), `=0.05,0.08` (no note).
 - Other settings (language, theme, hints off, my instrument): write them in `<home>/settings.json` and pass `JOHN_HOME`.
 - Prove a change leaves an image unchanged with `cmp` on the two `.tga` files; for a real difference, `magick compare -metric AE a.png b.png diff.png`. Don't crop with `sips -c`: its offsets picked the wrong region.
 - A new window or state worth snapshotting gets its own word or variable in `snapSetup()`/`snapFrame()`, plus a line here, rather than a patch. Only hook points go in other `gui_*.cpp` files (like `App::snapHover` in `drawPaper()`).
