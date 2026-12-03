@@ -225,7 +225,7 @@ TEST(singing_voices) {
   // mic level meter (#110): dB scale, meter position and back, peak hold counted in samples
 TEST(mic_level_meter) {
   assert(std::abs(levelDb(0.01f) + 40) < 1e-4 && levelDb(0) == METER_MIN_DB && levelDb(1e-9f) == METER_MIN_DB);
-  assert(meterPos(0) == 0 && std::abs(meterPos(1) - 1) < 1e-6 && std::abs(meterPos(0.01f) - 1.0f / 3) < 1e-5);
+  assert(meterPos(0) == 0 && meterPos(4) == 1 && std::abs(meterPos(1) - 1) < 1e-6 && std::abs(meterPos(0.01f) - 1.0f / 3) < 1e-5);
   for (float g : {0.001f, 0.003f, 0.01f, 0.05f, 0.1f}) assert(std::abs(gateAt(meterPos(g)) - g) < g * 1e-3);  // a click at the marker keeps the gate
   assert(gateAt(0) == GATE_MIN && gateAt(1) == GATE_MAX);  // the Settings slider's range
   const int sr = 48000;
@@ -239,8 +239,8 @@ TEST(mic_level_meter) {
   assert(p.peak == 0.5f && p.held == 0);
 }
 
-  // Auto (#110): about 1 s of room noise, in mic samples whatever the batch size, sets the gate 6 dB over it; a sine
-  // above that gate passes, the same sine 20 dB down doesn't
+  // Auto (#110): 250 ms skipped, then about 1 s of room noise, in mic samples whatever the batch size, sets the gate 6 dB
+  // over it; a sine above that gate passes, the same sine 20 dB down doesn't
 TEST(mic_noise_take) {
   const int sr = 48000;
   std::vector<float> noise(sr * 2);
@@ -249,7 +249,7 @@ TEST(mic_noise_take) {
   NoiseTake t(sr);
   const int batches[] = {800, 735, 1600, 400};  // the frame rate varies
   for (int at = 0, k = 0; !t.done(); at += batches[k++ % 4]) t.add(noise.data() + at, batches[k % 4]);
-  assert(t.got >= sr && t.got < sr + 1600);
+  assert(t.got >= sr + sr / 4 && t.got < sr + sr / 4 + 1600);
   const float level = rms(noise.data(), sr), gate = t.gate();
   assert(gate > level * 1.8f && gate < level * 3);
   std::vector<float> sine(2048);
@@ -258,8 +258,8 @@ TEST(mic_noise_take) {
     assert((rms(sine.data(), 2048) > gate) == (amp == 0.05f));
   }
   NoiseTake silent(sr);
-  std::vector<float> zero(sr);
-  silent.add(zero.data(), sr);
+  std::vector<float> zero(2 * sr);
+  silent.add(zero.data(), 2 * sr);
   assert(silent.done() && silent.gate() == GATE_MIN);
 }
 
@@ -274,12 +274,12 @@ TEST(mic_hints) {
     for (int i = 0; i < ms.window; i++) x[i] = amp * std::sin(6.283185307f * hz * i / sr);
     return x;
   };
-  // feed `secs` of 800-sample batches (60 fps) analysed like practiceUpdate(): gate, then YIN in my instrument's range
+  // feed `secs` of 800-sample batches (60 fps) analysed like practiceUpdate(): level, YIN in my instrument's range
   auto run = [&](MicHints& h, const std::vector<float>& x, float gate, double secs) {
     MicHint r = h.hint();
     const float level = rms(x.data(), (int)x.size());
-    const bool note = level > gate && detectPitch(x.data(), (int)x.size(), sr, ms.fmin, ms.fmax) > 0;
-    for (long long s = 0; s < secs * sr; s += 800) r = h.update(level, gate, note, 800, sr);
+    const bool pitched = detectPitch(x.data(), (int)x.size(), sr, ms.fmin, ms.fmax) > 0;
+    for (long long s = 0; s < secs * sr; s += 800) r = h.update(level, gate, pitched, 800, sr);
     return r;
   };
   const float gate = 0.01f;
@@ -311,4 +311,66 @@ TEST(mic_hints) {
   MicHints w;
   for (int i = 0; i < 1000; i++) w.update(0.008f, gate, false, 0, sr);
   assert(w.hint() == MicHint::None);
+}
+
+  // hints (#110 review): after 30 s of either condition, silence clears the hint within 5 s (the timers stop at 2 s and 4 s)
+TEST(mic_hints_clear_after_silence) {
+  const int sr = 48000;
+  const MicSearch ms = micSearch(*findInstrument("whistle", "D"), sr);
+  std::vector<float> quiet(ms.window), sung(ms.window);
+  for (int i = 0; i < ms.window; i++) quiet[i] = 0.01f * std::sin(6.283185307f * 880.0f * i / sr), sung[i] = 0.1f * std::sin(6.283185307f * 220.0f * i / sr);
+  const float gate = 0.01f;
+  for (auto* x : {&quiet, &sung}) {
+    const float level = rms(x->data(), ms.window);
+    const bool pitched = detectPitch(x->data(), ms.window, sr, ms.fmin, ms.fmax) > 0;
+    MicHints h;
+    for (int k = 0; k < 30 * 60; k++) h.update(level, gate, pitched, 800, sr);
+    assert(h.hint() == (x == &quiet ? MicHint::TooQuiet : MicHint::NoNote));
+    for (int k = 0; k < 5 * 60; k++) h.update(0, gate, false, 800, sr);
+    assert(h.hint() == MicHint::None);
+  }
+}
+
+static std::vector<float> roomNoise(unsigned seed, float amp, int n) {
+  std::vector<float> x(n);
+  for (auto& v : x) { seed = seed * 1664525 + 1013904223; v = amp * ((seed >> 8) / 8388608.0f - 1); }
+  return x;
+}
+
+  // hints (#110 review): after Auto, room noise a little louder than the take (+1 to +2 dB, another seed) sits in the
+  // band under the gate but has no pitch, so it never says "too quiet"
+TEST(mic_hints_room_noise_after_auto) {
+  const int sr = 48000;
+  const MicSearch ms = micSearch(*findInstrument("whistle", "D"), sr);
+  NoiseTake t(sr);
+  const auto take = roomNoise(11, 0.004f, 2 * sr);
+  for (int at = 0; !t.done(); at += 800) t.add(take.data() + at, 800);
+  const float gate = t.gate();
+  MicHints h;
+  int inBand = 0;
+  for (int w = 0; w < 40; w++) {  // 40 windows of 0.75 s: 30 s
+    const auto x = roomNoise(1000 + w, 0.004f * std::pow(10.0f, (1 + (w % 5) * 0.25f) / 20), ms.window);
+    const float level = rms(x.data(), ms.window);
+    inBand += level >= gate / 2 && level < gate;
+    const bool pitched = detectPitch(x.data(), ms.window, sr, ms.fmin, ms.fmax) > 0;
+    for (int k = 0; k < 45; k++) h.update(level, gate, pitched, 800, sr);
+    assert(h.hint() == MicHint::None);
+  }
+  assert(inBand == 40);  // the old level-only rule would have said "too quiet" here
+}
+
+  // Auto (#110 review): a knock in the take (20 ms, 40 dB over the noise) barely moves the gate, and the click on the
+  // Auto button itself, in the first 250 ms, is skipped
+TEST(mic_noise_take_ignores_knock) {
+  const int sr = 48000;
+  auto gateOf = [&](int knockAt) {
+    auto x = roomNoise(5, 0.004f, 2 * sr);
+    if (knockAt >= 0) for (int i = 0; i < sr / 50; i++) x[knockAt + i] = (i % 2 ? 0.4f : -0.4f);
+    NoiseTake t(sr);
+    for (int at = 0; !t.done(); at += 800) t.add(x.data() + at, 800);
+    return t.gate();
+  };
+  const float plain = gateOf(-1);
+  assert(std::abs(gateOf(sr / 2) - plain) < plain * 0.05f);   // in the middle of the take
+  assert(gateOf(sr / 20) == plain);                           // the button's click: skipped
 }

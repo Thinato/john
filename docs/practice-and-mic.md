@@ -30,12 +30,12 @@ Turn on **Mic** for a live tuner. It shows the note you play, how far off it is 
 
 ### Level meter and noise gate
 
-While the mic is on, a meter next to the *Mic* button shows how loud the mic hears you (dB scale, louder to the right). Grey is under the noise gate and is ignored; green is above it and gets listened to. The white marker is the gate: click or drag on the meter to move it (it is the same setting as Settings > Noise gate). **Auto** listens to about a second of room noise and puts the gate just above it, so stay quiet while it measures.
+While the mic is on, a meter next to the *Mic* button shows how loud the mic hears you (dB scale, louder to the right). Grey is under the noise gate and is ignored; green is above it and gets listened to. The white marker is the gate: click or drag on the meter to move it (it is the same setting as Settings > Noise gate). **Auto** listens to about a second of room noise and puts the gate just above it, so stay quiet while it measures (click it again to cancel). The gate goes from -60 to -20 dB; the right third of the meter is the loud range.
 
 When no note is heard, the mic row says why instead of only "listening...":
 
-- *too quiet*: you keep getting close to the marker but stay under it. Drag the marker left, or raise the input volume in your system's sound settings.
-- *sound, but no note in the range of* your instrument: the sound passes the gate, but its pitch is outside the range John listens for, which follows *My instrument* (a D whistle only listens from about 470 Hz up, so singing or a violin's low strings are not heard). Check My instrument in Settings.
+- *too quiet*: John hears notes just under the marker and throws them away. Drag the marker left, or raise the input volume in your system's sound settings.
+- *sound, but no note in the range of* your instrument: the sound passes the gate, but has no pitch in the range John listens for, which follows *My instrument* (a D whistle only listens from about 470 Hz up, so singing or a violin's low strings are not heard). It may also be other sounds (talking, a TV); otherwise check My instrument in Settings.
 
 The mic expects the octave your instrument sounds in, and accepts any octave for a singing voice (see [Instruments](instruments.md)).
 

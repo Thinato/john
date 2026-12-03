@@ -69,7 +69,7 @@ MicSearch micSearch(const Instrument& in, int sampleRate);
 // answers late, and the tests feed rendered buffers.
 constexpr float METER_MIN_DB = -60, GATE_MIN = 0.001f, GATE_MAX = 0.1f;
 float levelDb(float level);    // 20 log10, floored at METER_MIN_DB
-float meterPos(float level);   // 0 (METER_MIN_DB or less) .. 1 (0 dB) along the meter
+float meterPos(float level);   // 0 (METER_MIN_DB or less) .. 1 (0 dB or more) along the meter
 float gateAt(float pos);       // the gate a click or drag at meter position pos sets, kept in GATE_MIN..GATE_MAX
 // The meter's peak tick: jumps up to a louder level, holds 1 s, then falls 20 dB per second.
 struct PeakHold {
@@ -77,23 +77,26 @@ struct PeakHold {
   long long held = 0;  // samples since the peak was set
   void update(float level, long long samples, int rate);
 };
-// Auto: about 1 s of room noise (rate samples) sets the gate 6 dB over its loudest stretch.
+// Auto: about 1 s of room noise sets the gate 6 dB over it. The first 250 ms are skipped (the click on Auto itself), and
+// "the noise" is the 90th percentile of its stretches' RMS, so a short knock doesn't count.
 struct NoiseTake {
-  long long need = 0, got = 0;
-  float loudest = 0;
-  explicit NoiseTake(int rate) : need(rate) {}
+  long long skip = 0, need = 0, got = 0;
+  std::vector<float> stretches;  // RMS of each stretch after the skip
+  explicit NoiseTake(int rate) : skip(rate / 4), need(rate / 4 + rate) {}
   void add(const float* x, int n);  // n new mic samples
   bool done() const { return got >= need; }
   float gate() const;
 };
-// What the mic row says when no note is heard. TooQuiet: the level keeps coming within 6 dB under the gate (about
-// 1 s of it, leaking away slowly while quiet) and never over it. NoNote: over the gate for about 3 s with no note found
-// in my instrument's range (a violin or a voice on a whistle profile). Both clear when a note is heard.
+// What the mic row says when no note is heard. TooQuiet: a pitch in my instrument's range keeps being found within
+// 6 dB under the gate (a note the gate threw away; about 1 s of it). NoNote: over the gate for about 3 s with no pitch
+// in range (a violin or a voice on a whistle profile, or speech). Both clear when a note is heard and leak away at a
+// quarter of the speed otherwise; the timers stop at 2 s and 4 s, so a hint clears within about 4 s of silence.
 enum class MicHint { None, TooQuiet, NoNote };
 struct MicHints {
   double near = 0, noNote = 0;  // seconds, from sample counts
-  // One analysis: the level, the gate, whether a note was found, and how many new mic samples it covers.
-  MicHint update(float level, float gate, bool note, long long samples, int rate);
+  // One analysis window: its level, the gate, whether it has a pitch in my instrument's range (whatever the gate), and
+  // how many new mic samples it covers (at most the window: a long gap is not one window's doing).
+  MicHint update(float level, float gate, bool pitched, long long samples, int rate);
   MicHint hint() const;
 };
 // Range test (#87, Find my range): the pitch search for the takes (B1..F#6) and the note of one take, the pitches

@@ -79,8 +79,9 @@ void practiceUpdate(App& a, float dt) {
     float level = n ? rms(buf.data(), n) : 0;
     recent = n ? rms(buf.data() + n - 512, 512) : 0;
     a.silentFor = level > 1e-5f ? 0 : a.silentFor + dt;
-    if (level > a.set.gate)
-      if (float hz = detectPitch(buf.data(), n, a.audio.micRate(), ms.fmin, ms.fmax)) a.heard = (float)writtenMidiFromFreq(hz, me.octave);
+    // under the gate too: "too quiet" looks for a note the gate threw away (MicHints)
+    const float hz = n && level >= a.set.gate / 2 ? detectPitch(buf.data(), n, a.audio.micRate(), ms.fmin, ms.fmax) : 0;
+    if (hz > 0 && level > a.set.gate) a.heard = (float)writtenMidiFromFreq(hz, me.octave);
     const long long now = a.audio.micSamples(), fresh = std::max(0LL, now - a.micLast);  // timers count samples, not frames
     a.micLast = now;
     a.level = level;
@@ -88,8 +89,8 @@ void practiceUpdate(App& a, float dt) {
     if (a.noiseTake) {
       const int m = (int)std::min<long long>(fresh, n);
       a.noiseTake->add(buf.data() + n - m, m);
-      if (a.noiseTake->done()) a.set.gate = a.noiseTake->gate(), a.noiseTake.reset();
-    } else a.hints.update(level, a.set.gate, a.heard > 0, fresh, a.audio.micRate());
+      if (a.noiseTake->done()) a.set.gate = a.noiseTake->gate(), a.noiseTake.reset(), a.hints = {};
+    } else a.hints.update(level, a.set.gate, hz > 0, std::min<long long>(fresh, n), a.audio.micRate());  // a long gap isn't this window's
   }
   auto cents = [&](int midi) { return heardCents(a.heard, midi, me); };  // a voice: to the nearest octave of the note
 
@@ -159,7 +160,7 @@ static void levelMeter(App& a) {
   ImGui::InvisibleButton("##level", {w, h});
   if (ImGui::IsItemActive()) a.set.gate = gateAt((ImGui::GetIO().MousePos.x - p.x) / w);
   if (ImGui::IsItemHovered() || ImGui::IsItemActive())
-    ImGui::SetTooltip(tr("Mic level. Sounds under the marker (noise gate, %.0f dB) are ignored: click or drag to move it (also in Settings)."), levelDb(a.set.gate));
+    ImGui::SetTooltip(tr("Mic level. Sounds under the marker (noise gate, %.0f dB) are ignored: click or drag to move it, from -60 to -20 dB (also in Settings). The right third is the loud range."), levelDb(a.set.gate));
   ImDrawList* dl = ImGui::GetWindowDrawList();
   auto x = [&](float level) { return p.x + meterPos(level) * w; };
   const float g = x(a.set.gate), l = x(a.level), pk = x(a.peak.peak), y0 = p.y + 4, y1 = p.y + h - 4;
@@ -170,7 +171,8 @@ static void levelMeter(App& a) {
   if (a.peak.peak > 0) dl->AddLine({pk, y0}, {pk, y1}, a.peak.peak > a.set.gate ? green : grey, 2);
   const ImU32 ink = ImGui::GetColorU32(ImGuiCol_Text);
   dl->AddLine({g, p.y + 1}, {g, p.y + h - 1}, ink, 2);
-  dl->AddTriangleFilled({g - 4, p.y}, {g + 4, p.y}, {g, p.y + 5}, ink);
+  const float t = std::clamp(g, p.x + 4, p.x + w - 4);  // the triangle stays inside the meter
+  dl->AddTriangleFilled({t - 4, p.y}, {t + 4, p.y}, {t, p.y + 5}, ink);
 }
 
 void transportBar(App& a) {
@@ -213,16 +215,17 @@ void transportBar(App& a) {
     if (a.listen && !a.audio.startMic()) a.listen = false;
     if (!a.listen) a.audio.stopMic();
     a.silentFor = 0;
-    a.micLast = 0, a.level = 0, a.peak = {}, a.hints = {}, a.noiseTake.reset();  // startMic() restarts micSamples()
+    a.micLast = a.audio.micSamples(), a.level = 0, a.peak = {}, a.hints = {}, a.noiseTake.reset();  // the mic may already be open (Find my range)
   }
   if (a.listen) {
     ImGui::SameLine();
     levelMeter(a);
     ImGui::SameLine();
-    ImGui::BeginDisabled(a.noiseTake.has_value());
-    if (ImGui::Button(L("Auto").c_str())) a.noiseTake.emplace(a.audio.micRate());
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Stay quiet for a second: sets the noise gate just above the room noise."));
+    if (ImGui::Button((std::string(a.noiseTake ? tr("Cancel") : tr("Auto")) + "###auto").c_str())) {  // cancel: the device may have stopped
+      if (a.noiseTake) a.noiseTake.reset();
+      else a.noiseTake.emplace(a.audio.micRate());
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Stay quiet for a second: sets the noise gate just above the room noise."));
   }
   ImGui::SameLine();
   if (ImGui::RadioButton(L("Wait for me").c_str(), a.mode == App::Wait)) { a.mode = App::Wait; resetPractice(a); }
@@ -251,19 +254,19 @@ void transportBar(App& a) {
       ImVec4 col = std::abs(c) <= a.set.tolerance ? ImVec4(0.3f, 0.9f, 0.4f, 1) : ImVec4(1, 0.7f, 0.2f, 1);
       const Instrument me = myInstrument(a.set);
       bool whistle = me.hints && a.set.hints;
-      ImGui::TextColored(col, tr("hearing %s %+.0fc  %s"), noteName(spell(a.song->key, m)).c_str(), c,
-                         whistle ? fingeringText(finger(me.key, m)).c_str() : "");
+      rowText(col, trf("hearing %s %+.0fc  %s", noteName(spell(a.song->key, m)).c_str(), c,
+                       whistle ? fingeringText(finger(me.key, m)).c_str() : ""));
       if (a.cursor >= 0 && a.cursor < (int)a.song->events.size() && !me.voice) {  // singers pick their own octave
         int want = a.song->events[a.cursor].midi;
-        if (m == want + 12) { ImGui::SameLine(); ImGui::TextColored({1, 0.7f, 0.2f, 1}, "%s", whistle ? tr("(octave too high: blow softer)") : tr("(octave too high)")); }
-        if (m == want - 12) { ImGui::SameLine(); ImGui::TextColored({1, 0.7f, 0.2f, 1}, "%s", whistle ? tr("(octave too low: blow harder)") : tr("(octave too low)")); }
+        if (m == want + 12) { ImGui::SameLine(); rowText({1, 0.7f, 0.2f, 1}, whistle ? tr("(octave too high: blow softer)") : tr("(octave too high)")); }
+        if (m == want - 12) { ImGui::SameLine(); rowText({1, 0.7f, 0.2f, 1}, whistle ? tr("(octave too low: blow harder)") : tr("(octave too low)")); }
       }
     } else {
       const ImVec4 orange(1, 0.7f, 0.2f, 1);
       if (a.silentFor > 2) rowText({1, 0.5f, 0.4f, 1}, tr("no sound from the mic: allow microphone access for this app/terminal in System Settings > Privacy & Security"));
       else if (a.noiseTake) ImGui::TextDisabled("%s", tr("measuring the room noise: stay quiet..."));
       else if (a.hints.hint() == MicHint::TooQuiet) rowText(orange, tr("too quiet: drag the marker left, or raise the input volume in your system's sound settings"));
-      else if (a.hints.hint() == MicHint::NoNote) rowText(orange, trf("sound, but no note in the range of %s: check My instrument in Settings", instName(myInstrument(a.set)).c_str()));
+      else if (a.hints.hint() == MicHint::NoNote) rowText(orange, trf("sound, but no note in the range of %s (other sounds? or check My instrument in Settings)", instName(myInstrument(a.set)).c_str()));
       else ImGui::TextDisabled("%s", tr("listening..."));
     }
   }

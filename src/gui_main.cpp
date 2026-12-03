@@ -140,13 +140,15 @@ static void snapFrame(App& a, const Snap& sn) {
   a.heard = heard(sn.mic.back());
 }
 
-// JOHN_SNAPSHOT_LEVEL, after snapFrame(): the meter's level (and peak), held for 5 s with what the mic heard, so the hint
-// is the one the core gives for it.
+// JOHN_SNAPSHOT_LEVEL, after snapFrame(): the meter's level (and peak), held for 5 s with JOHN_SNAPSHOT_MIC's last pitch,
+// so the hint is the one the core gives for it. Under the gate that pitch isn't heard, only "too quiet".
 static void snapLevel(App& a, const Snap& sn) {
   if (sn.level.empty()) return;
   a.level = sn.level[0], a.peak.peak = sn.level.back();
+  const bool pitched = !sn.mic.empty() && sn.mic.back() > 0;
+  if (a.level <= a.set.gate) a.heard = 0;
   a.hints = {};
-  a.hints.update(a.level, a.set.gate, a.heard > 0, 5 * a.audio.micRate(), a.audio.micRate());
+  for (int k = 0; k < 5; k++) a.hints.update(a.level, a.set.gate, pitched, a.audio.micRate(), a.audio.micRate());
 }
 
 int main() {
@@ -161,7 +163,8 @@ int main() {
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
   glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 #endif
-  GLFWwindow* win = glfwCreateWindow(1400, 900, "John", nullptr, nullptr);
+  const char* snapW = std::getenv("JOHN_SNAPSHOT") ? std::getenv("JOHN_SNAPSHOT_WIDTH") : nullptr;  // a narrow window
+  GLFWwindow* win = glfwCreateWindow(snapW ? std::max(400, std::atoi(snapW)) : 1400, 900, "John", nullptr, nullptr);
   if (!win) return 1;
 #ifdef __EMSCRIPTEN__
   emscripten_glfw_make_canvas_resizable(win, "window", nullptr);  // the canvas fills the browser window

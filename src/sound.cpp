@@ -293,7 +293,7 @@ std::optional<Instrument> myVoice(const Instrument& preset, int a, int b) {
 }
 
 float levelDb(float level) { return level > 0 ? std::max(METER_MIN_DB, 20 * std::log10(level)) : METER_MIN_DB; }
-float meterPos(float level) { return 1 - levelDb(level) / METER_MIN_DB; }
+float meterPos(float level) { return std::min(1.0f, 1 - levelDb(level) / METER_MIN_DB); }
 float gateAt(float pos) { return std::clamp(std::pow(10.0f, (1 - pos) * METER_MIN_DB / 20), GATE_MIN, GATE_MAX); }
 
 void PeakHold::update(float level, long long samples, int rate) {
@@ -303,20 +303,29 @@ void PeakHold::update(float level, long long samples, int rate) {
 }
 
 void NoiseTake::add(const float* x, int n) {
-  // loudest 1024-sample stretch: a frame's batch varies with the frame rate, the stretch doesn't
-  for (int i = 0; i + 1024 <= n; i += 512) loudest = std::max(loudest, rms(x + i, 1024));
-  if (n < 1024 && n > 0) loudest = std::max(loudest, rms(x, n));
+  const int skipped = (int)std::clamp(skip - got, 0LL, (long long)n);
   got += n;
+  x += skipped, n -= skipped;
+  // 1024-sample stretches: a frame's batch varies with the frame rate, the stretch doesn't (a short batch is one stretch)
+  for (int i = 0; i + 1024 <= n; i += 512) stretches.push_back(rms(x + i, 1024));
+  if (n < 1024 && n > 0) stretches.push_back(rms(x, n));
 }
-float NoiseTake::gate() const { return std::clamp(loudest * 2, GATE_MIN, GATE_MAX); }
+float NoiseTake::gate() const {
+  if (stretches.empty()) return GATE_MIN;
+  std::vector<float> v = stretches;
+  auto p90 = v.begin() + v.size() * 9 / 10;
+  std::nth_element(v.begin(), p90, v.end());
+  return std::clamp(*p90 * 2, GATE_MIN, GATE_MAX);
+}
 
-MicHint MicHints::update(float level, float gate, bool note, long long samples, int rate) {
+MicHint MicHints::update(float level, float gate, bool pitched, long long samples, int rate) {
   const double dt = rate > 0 ? double(samples) / rate : 0;
-  if (note) near = noNote = 0;
-  else if (level > gate) near = 0, noNote += dt;
+  const bool over = level > gate;
+  if (over && pitched) near = noNote = 0;  // a note heard
+  else if (over) near = 0, noNote = std::min(4.0, noNote + dt);
   else {
     noNote = std::max(0.0, noNote - dt / 4);
-    near = level >= gate / 2 ? near + dt : std::max(0.0, near - dt / 4);
+    near = pitched && level >= gate / 2 ? std::min(2.0, near + dt) : std::max(0.0, near - dt / 4);
   }
   return hint();
 }
