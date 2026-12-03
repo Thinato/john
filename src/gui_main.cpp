@@ -78,7 +78,7 @@ static void writeSnapshot(const char* snapshot, int w, int h) {
 
 // JOHN_SNAPSHOT_* (dev aid, read once and only with JOHN_SNAPSHOT): the state to snapshot, set without clicking.
 // How to snapshot each window: kb/notes/gui-snapshot-convert-full-image.md, scripts/snap.sh.
-struct Snap { int frames = 5, cursor = -1; std::vector<float> mic; };
+struct Snap { int frames = 5, cursor = -1; std::vector<float> mic, level; };
 
 static Snap snapSetup(App& a) {
   auto env = [](const char* k) { const char* v = std::getenv(k); return std::string(v ? v : ""); };
@@ -113,6 +113,8 @@ static Snap snapSetup(App& a) {
   if (a.showRange)  // one Hz per take: lowest, highest
     for (size_t i = 0; i < 2 && i < sn.mic.size(); i++) a.rangeNote[i] = sungNote({sn.mic[i]});
   else if (!sn.mic.empty()) a.listen = true, a.mode = App::PlayAlong;  // never opens the mic: snapFrame() fills in what it heard
+  for (auto& v : list(env("JOHN_SNAPSHOT_LEVEL"))) sn.level.push_back(std::strtof(v.c_str(), nullptr));
+  if (!sn.level.empty()) a.listen = true;  // the meter, without opening the mic
   return sn;
 }
 
@@ -136,6 +138,15 @@ static void snapFrame(App& a, const Snap& sn) {
     a.grades[ev] = g;
   }
   a.heard = heard(sn.mic.back());
+}
+
+// JOHN_SNAPSHOT_LEVEL, after snapFrame(): the meter's level (and peak), held for 5 s with what the mic heard, so the hint
+// is the one the core gives for it.
+static void snapLevel(App& a, const Snap& sn) {
+  if (sn.level.empty()) return;
+  a.level = sn.level[0], a.peak.peak = sn.level.back();
+  a.hints = {};
+  a.hints.update(a.level, a.set.gate, a.heard > 0, 5 * a.audio.micRate(), a.audio.micRate());
 }
 
 int main() {
@@ -201,7 +212,7 @@ int main() {
     ImGui::NewFrame();
     try { poll(a); } catch (const std::exception&) {}  // e.g. data folder briefly unavailable; retry next poll
     practiceUpdate(a, io.DeltaTime);
-    if (snapshot) snapFrame(a, sn);
+    if (snapshot) snapFrame(a, sn), snapLevel(a, sn);
     if (a.set.light != light) { light = a.set.light; light ? ImGui::StyleColorsLight() : ImGui::StyleColorsDark(); }
     if (!a.busy) {  // the transcription thread reads them (tr(), keyName())
       if (a.set.language != lang) applyLanguage(lang = a.set.language);

@@ -221,3 +221,94 @@ TEST(singing_voices) {
     Song br = importAbc("X:1\nT:b\nM:4/4\nL:1/4\nK:D\nA !breath! B c d|\n").song;
     assert(perform(br, 60, 0, false, "", sop).voices[0].gap > 0.1 && perform(br, 60, 0, false, "", vln).voices[0].gap == 0);
 }
+
+  // mic level meter (#110): dB scale, meter position and back, peak hold counted in samples
+TEST(mic_level_meter) {
+  assert(std::abs(levelDb(0.01f) + 40) < 1e-4 && levelDb(0) == METER_MIN_DB && levelDb(1e-9f) == METER_MIN_DB);
+  assert(meterPos(0) == 0 && std::abs(meterPos(1) - 1) < 1e-6 && std::abs(meterPos(0.01f) - 1.0f / 3) < 1e-5);
+  for (float g : {0.001f, 0.003f, 0.01f, 0.05f, 0.1f}) assert(std::abs(gateAt(meterPos(g)) - g) < g * 1e-3);  // a click at the marker keeps the gate
+  assert(gateAt(0) == GATE_MIN && gateAt(1) == GATE_MAX);  // the Settings slider's range
+  const int sr = 48000;
+  PeakHold p;
+  p.update(0.1f, 800, sr);
+  p.update(0.01f, sr, sr);        // held for 1 s
+  assert(p.peak == 0.1f);
+  p.update(0.01f, sr / 2, sr);    // then falls 20 dB per second: -10 dB in half a second
+  assert(std::abs(levelDb(p.peak) + 30) < 0.1f);
+  p.update(0.5f, 800, sr);        // a louder level takes over at once
+  assert(p.peak == 0.5f && p.held == 0);
+}
+
+  // Auto (#110): about 1 s of room noise, in mic samples whatever the batch size, sets the gate 6 dB over it; a sine
+  // above that gate passes, the same sine 20 dB down doesn't
+TEST(mic_noise_take) {
+  const int sr = 48000;
+  std::vector<float> noise(sr * 2);
+  unsigned rng = 7;
+  for (auto& v : noise) { rng = rng * 1664525 + 1013904223; v = 0.004f * ((rng >> 8) / 8388608.0f - 1); }  // about -55 dB
+  NoiseTake t(sr);
+  const int batches[] = {800, 735, 1600, 400};  // the frame rate varies
+  for (int at = 0, k = 0; !t.done(); at += batches[k++ % 4]) t.add(noise.data() + at, batches[k % 4]);
+  assert(t.got >= sr && t.got < sr + 1600);
+  const float level = rms(noise.data(), sr), gate = t.gate();
+  assert(gate > level * 1.8f && gate < level * 3);
+  std::vector<float> sine(2048);
+  for (float amp : {0.05f, 0.005f}) {
+    for (int i = 0; i < 2048; i++) sine[i] = amp * std::sin(6.283185307f * 880.0f * i / sr);
+    assert((rms(sine.data(), 2048) > gate) == (amp == 0.05f));
+  }
+  NoiseTake silent(sr);
+  std::vector<float> zero(sr);
+  silent.add(zero.data(), sr);
+  assert(silent.done() && silent.gate() == GATE_MIN);
+}
+
+  // hints (#110), timed by sample counts: a whistle note under the gate says too quiet, a sung note above the gate
+  // that a D whistle's pitch search can't find says no note, room noise says nothing
+TEST(mic_hints) {
+  const int sr = 48000;
+  const Instrument dw = *findInstrument("whistle", "D");
+  const MicSearch ms = micSearch(dw, sr);
+  auto sine = [&](float hz, float amp) {
+    std::vector<float> x(ms.window);
+    for (int i = 0; i < ms.window; i++) x[i] = amp * std::sin(6.283185307f * hz * i / sr);
+    return x;
+  };
+  // feed `secs` of 800-sample batches (60 fps) analysed like practiceUpdate(): gate, then YIN in my instrument's range
+  auto run = [&](MicHints& h, const std::vector<float>& x, float gate, double secs) {
+    MicHint r = h.hint();
+    const float level = rms(x.data(), (int)x.size());
+    const bool note = level > gate && detectPitch(x.data(), (int)x.size(), sr, ms.fmin, ms.fmax) > 0;
+    for (long long s = 0; s < secs * sr; s += 800) r = h.update(level, gate, note, 800, sr);
+    return r;
+  };
+  const float gate = 0.01f;
+  const auto quiet = sine(880, 0.01f), loud = sine(880, 0.1f), sung = sine(220, 0.1f);  // A5 on the whistle, A3 sung
+  assert(rms(quiet.data(), ms.window) < gate && rms(quiet.data(), ms.window) > gate / 2);
+  MicHints h;
+  assert(run(h, quiet, gate, 0.5) == MicHint::None && run(h, quiet, gate, 0.6) == MicHint::TooQuiet);
+  assert(run(h, loud, gate, 0.1) == MicHint::None);   // heard: the hint goes
+  assert(run(h, sung, gate, 2.9) == MicHint::None && run(h, sung, gate, 0.2) == MicHint::NoNote);
+  assert(run(h, loud, gate, 0.1) == MicHint::None);
+  MicHints k;  // too quiet, then above the gate without a note: the sound reached the gate, so not "too quiet"
+  run(k, quiet, gate, 2);
+  assert(run(k, sung, gate, 0.1) == MicHint::None);
+  // bursts under the gate with silence between still add up; a short pause doesn't clear "no note"
+  std::vector<float> silence(ms.window);
+  MicHints b;
+  for (int i = 0; i < 3; i++) run(b, quiet, gate, 0.5), run(b, silence, gate, 0.5);
+  assert(b.hint() == MicHint::TooQuiet);
+  MicHints c;
+  run(c, sung, gate, 2), run(c, silence, gate, 0.4);
+  assert(run(c, sung, gate, 1.2) == MicHint::NoNote);
+  // room noise far under the gate: nothing, however long
+  std::vector<float> noise(ms.window);
+  unsigned rng = 3;
+  for (auto& v : noise) { rng = rng * 1664525 + 1013904223; v = 0.003f * ((rng >> 8) / 8388608.0f - 1); }
+  MicHints n;
+  assert(run(n, noise, gate, 30) == MicHint::None);
+  // no new samples (the web's mic not answering yet): time doesn't move
+  MicHints w;
+  for (int i = 0; i < 1000; i++) w.update(0.008f, gate, false, 0, sr);
+  assert(w.hint() == MicHint::None);
+}

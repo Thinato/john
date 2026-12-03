@@ -292,4 +292,34 @@ std::optional<Instrument> myVoice(const Instrument& preset, int a, int b) {
   return in;
 }
 
+float levelDb(float level) { return level > 0 ? std::max(METER_MIN_DB, 20 * std::log10(level)) : METER_MIN_DB; }
+float meterPos(float level) { return 1 - levelDb(level) / METER_MIN_DB; }
+float gateAt(float pos) { return std::clamp(std::pow(10.0f, (1 - pos) * METER_MIN_DB / 20), GATE_MIN, GATE_MAX); }
+
+void PeakHold::update(float level, long long samples, int rate) {
+  held += samples;
+  if (held > rate) peak *= std::pow(10.0f, -float(std::min(held - rate, samples)) / rate);  // -20 dB per second
+  if (level >= peak) peak = level, held = 0;
+}
+
+void NoiseTake::add(const float* x, int n) {
+  // loudest 1024-sample stretch: a frame's batch varies with the frame rate, the stretch doesn't
+  for (int i = 0; i + 1024 <= n; i += 512) loudest = std::max(loudest, rms(x + i, 1024));
+  if (n < 1024 && n > 0) loudest = std::max(loudest, rms(x, n));
+  got += n;
+}
+float NoiseTake::gate() const { return std::clamp(loudest * 2, GATE_MIN, GATE_MAX); }
+
+MicHint MicHints::update(float level, float gate, bool note, long long samples, int rate) {
+  const double dt = rate > 0 ? double(samples) / rate : 0;
+  if (note) near = noNote = 0;
+  else if (level > gate) near = 0, noNote += dt;
+  else {
+    noNote = std::max(0.0, noNote - dt / 4);
+    near = level >= gate / 2 ? near + dt : std::max(0.0, near - dt / 4);
+  }
+  return hint();
+}
+MicHint MicHints::hint() const { return noNote >= 3 ? MicHint::NoNote : near >= 1 ? MicHint::TooQuiet : MicHint::None; }
+
 }  // namespace john

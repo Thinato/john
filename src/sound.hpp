@@ -64,6 +64,38 @@ bool sameHeard(int a, int b, const Instrument& in);
 // own octave (#87), with a longer window for the low end.
 struct MicSearch { float fmin = 0, fmax = 0; int window = 2048; };
 MicSearch micSearch(const Instrument& in, int sampleRate);
+// Mic level meter, noise gate and hints (#110). Levels are RMS (0..1), shown in dBFS from METER_MIN_DB to 0. The gate's
+// range is the Settings slider's (GATE_MIN..GATE_MAX). Time is counted in mic samples, never the clock: the web's mic
+// answers late, and the tests feed rendered buffers.
+constexpr float METER_MIN_DB = -60, GATE_MIN = 0.001f, GATE_MAX = 0.1f;
+float levelDb(float level);    // 20 log10, floored at METER_MIN_DB
+float meterPos(float level);   // 0 (METER_MIN_DB or less) .. 1 (0 dB) along the meter
+float gateAt(float pos);       // the gate a click or drag at meter position pos sets, kept in GATE_MIN..GATE_MAX
+// The meter's peak tick: jumps up to a louder level, holds 1 s, then falls 20 dB per second.
+struct PeakHold {
+  float peak = 0;
+  long long held = 0;  // samples since the peak was set
+  void update(float level, long long samples, int rate);
+};
+// Auto: about 1 s of room noise (rate samples) sets the gate 6 dB over its loudest stretch.
+struct NoiseTake {
+  long long need = 0, got = 0;
+  float loudest = 0;
+  explicit NoiseTake(int rate) : need(rate) {}
+  void add(const float* x, int n);  // n new mic samples
+  bool done() const { return got >= need; }
+  float gate() const;
+};
+// What the mic row says when no note is heard. TooQuiet: the level keeps coming within 6 dB under the gate (about
+// 1 s of it, leaking away slowly while quiet) and never over it. NoNote: over the gate for about 3 s with no note found
+// in my instrument's range (a violin or a voice on a whistle profile). Both clear when a note is heard.
+enum class MicHint { None, TooQuiet, NoNote };
+struct MicHints {
+  double near = 0, noNote = 0;  // seconds, from sample counts
+  // One analysis: the level, the gate, whether a note was found, and how many new mic samples it covers.
+  MicHint update(float level, float gate, bool note, long long samples, int rate);
+  MicHint hint() const;
+};
 // Range test (#87, Find my range): the pitch search for the takes (B1..F#6) and the note of one take, the pitches
 // detected frame by frame (0 = none): the median of those in the search range, as a sounding MIDI note. nullopt when
 // under a third of the frames had one (nothing clear was sung).
