@@ -121,6 +121,8 @@ struct App {
   std::string abcError, abcResult;
   // Import song's instrument (this session only, not saved): "" = Settings' instrument / whistle / harp until the user picks one
   std::string abcInst, abcWhistle, abcHarp;
+  int importSrc = 0;            // the Import page's source card: 0 paste ABC, 1 file, 2 photo or PDF (web), 3 recording (desktop)
+  std::string importFolder;     // the folder the Import page files new songs in ("" = Unsorted)
 #ifdef __EMSCRIPTEN__
   std::vector<Original> originals;              // ponytail: textures live until the page closes; few imports per visit
   std::map<std::string, size_t> originalOf;     // song id -> its original in `originals`
