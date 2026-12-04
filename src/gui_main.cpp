@@ -217,7 +217,9 @@ int main() {
   glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 #endif
   const char* snapW = std::getenv("JOHN_SNAPSHOT") ? std::getenv("JOHN_SNAPSHOT_WIDTH") : nullptr;  // a narrow window
-  GLFWwindow* win = glfwCreateWindow(snapW ? std::max(400, std::atoi(snapW)) : 1400, 900, "John", nullptr, nullptr);
+  const char* snapH = std::getenv("JOHN_SNAPSHOT") ? std::getenv("JOHN_SNAPSHOT_HEIGHT") : nullptr;  // a phone's 844
+  GLFWwindow* win = glfwCreateWindow(snapW ? std::max(320, std::atoi(snapW)) : 1400, snapH ? std::max(320, std::atoi(snapH)) : 900,
+                                     "John", nullptr, nullptr);
   if (!win) return 1;
 #ifdef __EMSCRIPTEN__
   emscripten_glfw_make_canvas_resizable(win, "window", nullptr);  // the canvas fills the browser window
@@ -283,10 +285,10 @@ int main() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
     ImGui::Begin("main", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBringToFrontOnFocus);
     ImGui::PopStyleVar(2);
-    rail(a);
-    ImGui::SameLine(0, 0);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {32, 24});
-    ImGui::BeginChild(PAGES[(int)a.page], {0, 0}, ImGuiChildFlags_AlwaysUseWindowPadding);  // one scroll position per page
+    const bool narrow = ui::narrow();  // phones, narrow windows: a bottom tab bar instead of the rail, less padding
+    if (!narrow) rail(a), ImGui::SameLine(0, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, narrow ? ImVec2(16, 16) : ImVec2(32, 24));
+    ImGui::BeginChild(PAGES[(int)a.page], {0, narrow ? -ui::tabBarH : 0}, ImGuiChildFlags_AlwaysUseWindowPadding);  // one scroll position per page
     ImGui::PopStyleVar();
     switch (a.page) {
       case Screen::Home: homePage(a); break;
@@ -297,6 +299,7 @@ int main() {
       case Screen::Settings: settingsPage(a); break;
     }
     ImGui::EndChild();
+    if (narrow) ImGui::SetCursorScreenPos({0, io.DisplaySize.y - ui::tabBarH}), tabBar(a);  // flush with the bottom
     ImGui::End();
     instrumentEditor(a);
     rangeWindow(a);

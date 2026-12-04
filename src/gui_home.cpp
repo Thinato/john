@@ -51,14 +51,16 @@ static void heroCard(App& a, float w, float h, const std::string& id, int lesson
   const SongProgress sp = songProgress(a.progress, id, a.set.instrument);
   beginCard("hero", {w, h});
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  ImGui::BeginGroup();
-  const ImVec2 o = ImGui::GetCursorScreenPos();
-  ImGui::Dummy({112, 112});
-  sheetArt(dl, o, 112);
-  ImGui::EndGroup();
-  ImGui::SameLine(0, 20);
+  if (ImGui::GetContentRegionAvail().x >= 440) {  // the picture only where there's room (not on a phone)
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    ImGui::Dummy({112, 112});
+    sheetArt(dl, o, 112);
+    ImGui::SameLine(0, 20);
+  }
   const std::string label = tr(a.progress.recent.empty() ? "Start lesson" : "Continue");
-  const float btn = buttonWidth(label, true), textW = std::max(120.0f, ImGui::GetContentRegionAvail().x - btn - 20);
+  const float btn = buttonWidth(label, true), room = ImGui::GetContentRegionAvail().x;
+  const bool under = room - btn - 20 < 140;  // narrow: the button goes under the text, full width
+  const float textW = std::max(120.0f, under ? room : room - btn - 20);
   ImGui::BeginGroup();
   ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + textW);
   ImGui::PushStyleColor(ImGuiCol_Text, p.goSoft);
@@ -78,9 +80,9 @@ static void heroCard(App& a, float w, float h, const std::string& id, int lesson
   dl->AddRectFilled(b, b + ImVec2(textW, 8), p.line, 4);
   dl->AddRectFilled(b, b + ImVec2(textW * sp.best / 100, 8), p.go, 4);
   ImGui::EndGroup();
-  ImGui::SameLine(0, 20);
-  ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (112 - 57) / 2);
-  if (primaryButton(L(a.progress.recent.empty() ? "Start lesson" : "Continue").c_str(), "play", btn)) practice(a, id);
+  if (under) ImGui::Dummy({0, 4});
+  else ImGui::SameLine(0, 20), ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (112 - 57) / 2);
+  if (primaryButton(L(a.progress.recent.empty() ? "Start lesson" : "Continue").c_str(), "play", under ? ImGui::GetContentRegionAvail().x : btn)) practice(a, id);
   endCard();
 }
 
@@ -149,11 +151,12 @@ static void pathCard(App& a, float w, const LessonInfo* next, int n) {
   ImGui::Dummy({54, 16});
   drawStars(dl, s + ImVec2(25, 8), 14, lessonStarsOf(a, next->id));
   ImGui::EndGroup();
-  ImGui::SameLine(0, 16);
+  const float textR = ImGui::GetItemRectMax().x - o.x;
   const std::string label = tr(started ? "Practise again" : "Start lesson");
   const float btn = buttonWidth(label, false);
-  ImGui::SetCursorPos({start.x + std::max(inner - btn, 0.0f), start.y + 6});
-  if (secondaryButton(L(started ? "Practise again" : "Start lesson").c_str(), "play", btn)) practice(a, next->id);
+  if (textR + 16 + btn <= inner) ImGui::SameLine(0, 16), ImGui::SetCursorPos({start.x + inner - btn, start.y + 6});
+  else ImGui::Dummy({0, 4});  // narrow: under the lesson, full width
+  if (secondaryButton(L(started ? "Practise again" : "Start lesson").c_str(), "play", textR + 16 + btn <= inner ? btn : inner)) practice(a, next->id);
   endCard();
 }
 
@@ -213,11 +216,11 @@ void homePage(App& a) {
   const float heroW = !hasHero ? 0 : two ? (W - gap) * 0.62f : W;
   if (hasHero) {
     const int lessonN = (int)(std::find_if(lessons.begin(), lessons.end(), [&](auto* l) { return l->id == id; }) - lessons.begin()) + 1;
-    heroCard(a, heroW, cardH, id, lessonN <= (int)lessons.size() ? lessonN : 0);
+    heroCard(a, heroW, two ? cardH : 0, id, lessonN <= (int)lessons.size() ? lessonN : 0);  // one column: as tall as it needs
     if (two) ImGui::SameLine(0, gap);
     else ImGui::Dummy({0, 6});
   }
-  streakCard(a, hasHero && two ? W - gap - heroW : W, cardH);
+  streakCard(a, hasHero && two ? W - gap - heroW : W, hasHero && two ? cardH : 0);
 
   // Your path: the first lesson without a star
   if (!lessons.empty()) {
@@ -241,10 +244,14 @@ void homePage(App& a) {
   }
 
   heading(tr("Go to"));
+  auto flow = [](const char* english) {  // beside the last button if it fits, else on a new row
+    ImGui::SameLine(0, 12);
+    if (ImGui::GetContentRegionAvail().x < buttonWidth(tr(english), false)) ImGui::NewLine();
+  };
   if (secondaryButton(L("Songs").c_str(), "book")) a.page = Screen::Songs;
-  ImGui::SameLine(0, 12);
+  flow("Lessons");
   if (secondaryButton(L("Lessons").c_str(), "graduation-cap")) a.page = Screen::Lessons;
-  ImGui::SameLine(0, 12);
+  flow("Import");
   if (secondaryButton(L("Import").c_str(), "upload")) a.page = Screen::Import;
   ImGui::Dummy({0, 24});
 }

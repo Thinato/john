@@ -484,9 +484,12 @@ static void audioPanel(App& a, float w) {
     const struct { const char* label; char* buf; size_t n; const char* hint; } f[] = {
       {tr("START"), a.importStart, sizeof a.importStart, "0"}, {tr("END"), a.importEnd, sizeof a.importEnd, tr("end of the file")},
       {tr("TEMPO"), a.importTempo, sizeof a.importTempo, tr("detect")}, {tr("METER"), a.importMeter, sizeof a.importMeter, tr("detect")}};
-    const float fw = (ImGui::GetContentRegionAvail().x - 3 * 10) / 4, x0 = ImGui::GetCursorPosX(), y0 = ImGui::GetCursorPosY();
+    const int cols = ImGui::GetContentRegionAvail().x < 4 * 120 + 30 ? 2 : 4;  // a phone: two by two
+    const float fw = (ImGui::GetContentRegionAvail().x - (cols - 1) * 10) / cols, x0 = ImGui::GetCursorPosX();
+    float y0 = ImGui::GetCursorPosY();
     for (int i = 0; i < 4; i++) {
-      if (i) ImGui::SetCursorPos({x0 + i * (fw + 10), y0});  // not SameLine: it would add the previous field's text offset
+      if (i % cols) ImGui::SetCursorPos({x0 + (i % cols) * (fw + 10), y0});  // not SameLine: it would add the previous field's text offset
+      else y0 = ImGui::GetCursorPosY();
       ImGui::PushID(i);
       ImGui::BeginGroup();
       label(f[i].label);
@@ -727,7 +730,7 @@ void importPage(App& a) {
 #endif
   pageTitle(tr("Import"), tr("Bring in a tune from text, a file, a picture of sheet music or a recording."));
   const float avail = ImGui::GetContentRegionAvail().x;
-  const bool beside = avail >= 760;
+  const bool beside = !ui::stacked();  // narrow windows: About the song goes under the steps
   const float gap = 16, asideW = beside ? std::clamp(avail * 0.3f, 300.0f, 380.0f) : avail;
   const float w = beside ? avail - asideW - gap : avail;
 

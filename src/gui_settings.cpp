@@ -22,11 +22,20 @@ static void practise(App& a, const std::string& id) {
 }
 
 // The editor for a custom instrument (#85), opened from Settings. Works on a copy (a.editing); Save writes the file.
+// Where the instrument editor and Find my range open: at `pos` the first time; in a narrow window (a phone) in its top
+// left corner and no wider or taller than it, so nothing is off-screen.
+static void floatingWindowPos(ImVec2 pos) {
+  const ImVec2 vs = ImGui::GetMainViewport()->Size;
+  if (ui::narrow()) ImGui::SetNextWindowPos({8, 8}, ImGuiCond_Always);
+  else ImGui::SetNextWindowPos(pos, ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSizeConstraints({0, 0}, {vs.x - 16, vs.y - 16});
+}
+
 void instrumentEditor(App& a) {
   if (!a.editing) return;
   Instrument& in = *a.editing;
   bool open = true;
-  ImGui::SetNextWindowPos({660, 80}, ImGuiCond_FirstUseEver);  // right of Settings
+  floatingWindowPos({660, 80});  // right of Settings
   ImGui::SetNextWindowBgAlpha(1);
   if (!ImGui::Begin(L("Instrument").c_str(), &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
     ImGui::End();
@@ -79,9 +88,10 @@ void instrumentEditor(App& a) {
   ImGui::TextDisabled("%s", tr("Click a note: easy, hard, impossible."));
   const ImVec4 colors[] = {{0.25f, 0.55f, 0.3f, 1}, {0.75f, 0.5f, 0.15f, 1}, {0.7f, 0.25f, 0.25f, 1}};
   const char* levels[] = {tr("easy"), tr("hard"), tr("impossible")};
+  const bool narrow = ui::narrow();  // a phone: half an octave per row, fewer columns below
   for (int m = in.low; m <= in.high; m++) {
     const int at = m - in.low;
-    if (at % 12) ImGui::SameLine(0, 2);  // one octave per row
+    if (at % (narrow ? 6 : 12)) ImGui::SameLine(0, 2);  // one octave per row
     NoteLevel n = in.level(m);
     ImGui::PushStyleColor(ImGuiCol_Button, colors[n.level]);
     if (ImGui::Button((note(m) + "###cell" + std::to_string(at)).c_str(), {ImGui::GetFontSize() * 2.6f, 0})) {
@@ -96,7 +106,7 @@ void instrumentEditor(App& a) {
   int col = 0;
   for (auto& t : a.techs) {
     bool on = std::count(in.techniques.begin(), in.techniques.end(), t.id) > 0;
-    if (col % 3) ImGui::SameLine(ImGui::GetStyle().WindowPadding.x + ImGui::GetFontSize() * 10 * (col % 3));  // three columns
+    if (col % (narrow ? 2 : 3)) ImGui::SameLine(ImGui::GetStyle().WindowPadding.x + ImGui::GetFontSize() * 10 * (col % (narrow ? 2 : 3)));  // three columns
     col++;
     if (ImGui::Checkbox((t.name + "###tech:" + t.id).c_str(), &on)) {
       std::erase(in.techniques, t.id);
@@ -118,7 +128,7 @@ void instrumentEditor(App& a) {
   col = 0;
   for (auto& t : a.techs) {
     if (lists(t.id) || !builtinTechnique(t.id) || t.id == "breath") continue;  // custom techniques and breath always show
-    if (col % 2) ImGui::SameLine(ImGui::GetStyle().WindowPadding.x + ImGui::GetFontSize() * 15);  // two columns
+    if (col % 2 && !narrow) ImGui::SameLine(ImGui::GetStyle().WindowPadding.x + ImGui::GetFontSize() * 15);  // two columns
     col++;
     auto it = in.instead.find(t.id);
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
@@ -210,7 +220,9 @@ static void dashedRect(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 c, float r) {
 template <class F>
 static void row(const char* title, const char* desc, float cw, float ch, bool last, F control) {
   const Palette& p = pal();
-  const float W = ImGui::GetContentRegionAvail().x, pad = 12, gap = 16, textW = std::max(120.0f, W - cw - gap);
+  const float W = ImGui::GetContentRegionAvail().x, pad = 12, gap = 16;
+  const bool under = W - cw - gap < 180;  // narrow (a phone): the control under the text, at the right
+  const float textW = under ? W : W - cw - gap;
   const ImVec2 o = ImGui::GetCursorScreenPos();
   ImGui::SetCursorScreenPos({o.x, o.y + pad});
   const ImVec2 t0 = ImGui::GetCursorScreenPos();
@@ -226,8 +238,9 @@ static void row(const char* title, const char* desc, float cw, float ch, bool la
     ImGui::PopFont();
   }
   ImGui::PopTextWrapPos();
-  const float h = std::max(ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y - t0.y, ch);
-  ImGui::SetCursorScreenPos({o.x + W - cw, t0.y + (h - ch) / 2});
+  const float textH = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y - t0.y;
+  const float h = under ? textH + 8 + ch : std::max(textH, ch);
+  ImGui::SetCursorScreenPos({o.x + std::max(0.0f, W - cw), under ? t0.y + textH + 8 : t0.y + (h - ch) / 2});
   control();
   const float end = t0.y + h + pad;
   if (!last) ImGui::GetWindowDrawList()->AddLine({o.x, end}, {o.x + W, end}, col(p.line));
@@ -285,7 +298,7 @@ static bool instrumentCard(App& a, const std::string& id) {
   Settings& s = a.set;
   const auto in = findInstrument(id, s.whistle, s.harp);
   const bool on = s.instrument == id, voice = in && in->voice, own = in && in->custom, removable = s.instruments.size() > 1;
-  const float W = ImGui::GetContentRegionAvail().x, h = 72, padX = 14, gap = 8, fh = ImGui::GetFrameHeight();
+  const float W = ImGui::GetContentRegionAvail().x, padX = 14, gap = 8, fh = ImGui::GetFrameHeight();
   const char* keyWord = id == "whistle" ? tr("Whistle key") : id == "harmonica" ? tr("Harp key") : nullptr;
   ImFont* small = font(ExtraBold);
   const float keyWordW = keyWord ? small->CalcTextSizeA(13, FLT_MAX, 0, keyWord).x : 0;
@@ -297,17 +310,20 @@ static bool instrumentCard(App& a, const std::string& id) {
   if (own) rightW += ui::touch + gap;
   if (removable) rightW += ui::touch + gap;
   rightW = std::max(0.0f, rightW - gap);
+  // narrow (a phone): the controls get a row of their own under the name, right-aligned
+  const bool twoRows = rightW > 0 && W - rightW - padX * 2 - 12 < 200;
+  const float top = 72, h = twoRows ? top + 50 : top;
   ImGui::PushID(id.c_str());
   const ImVec2 o = ImGui::GetCursorScreenPos();
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->AddRectFilled(o, o + ImVec2(W, h), col(on ? p.goTint : p.raised), 14);
   if (on) dl->AddRect(o, o + ImVec2(W, h), col(p.go), 14, 2.0f);
-  const float leftW = std::max(80.0f, W - rightW - padX * 2 - 12);
+  const float leftW = twoRows ? W - padX * 2 : std::max(80.0f, W - rightW - padX * 2 - 12);
   ImGui::SetCursorScreenPos({o.x + padX, o.y});
-  const bool use = ImGui::InvisibleButton("##use", {leftW, h});
+  const bool use = ImGui::InvisibleButton("##use", {leftW, top});
   ImGui::SetItemTooltip("%s", trf("Practise with %s", in ? instName(*in).c_str() : id.c_str()).c_str());
-  dl->PushClipRect(o, {o.x + padX + leftW, o.y + h}, true);
-  const float cy = o.y + h / 2;
+  dl->PushClipRect(o, {o.x + padX + leftW, o.y + top}, true);
+  const float cy = o.y + top / 2;
   dl->AddCircle({o.x + padX + 12, cy}, 11, col(on ? p.go : p.muted), 0, 2);
   if (on) dl->AddCircleFilled({o.x + padX + 12, cy}, 6, col(p.go));
   const float bx = o.x + padX + 38;
@@ -330,16 +346,17 @@ static bool instrumentCard(App& a, const std::string& id) {
   dl->PopClipRect();
   // the controls, left to right from where the right-hand group starts
   float x = o.x + W - padX - rightW;
+  const float rowY = twoRows ? o.y + top - 8 : o.y, rowH = twoRows ? h - top + 8 : h;  // the controls' row
   auto centred = [&](float itemH, float itemW, auto draw) {
-    ImGui::SetCursorScreenPos({x, o.y + (h - itemH) / 2});
+    ImGui::SetCursorScreenPos({x, rowY + (rowH - itemH) / 2});
     draw();
     x += itemW + gap;
   };
   if (keyWord) {
-    dl->AddText(small, 13, {x, cy - 8}, col(p.muted), keyWord);
+    dl->AddText(small, 13, {x, rowY + rowH / 2 - 8}, col(p.muted), keyWord);
     std::string& k = id == "whistle" ? s.whistle : s.harp;
     centred(fh, keyWordW + 8 + 96, [&] {
-      ImGui::SetCursorScreenPos({x + keyWordW + 8, o.y + (h - fh) / 2});
+      ImGui::SetCursorScreenPos({x + keyWordW + 8, rowY + (rowH - fh) / 2});
       ImGui::SetNextItemWidth(96);
       if (ImGui::BeginCombo("##key", keyLabel(k).c_str())) {
         for (auto& hk : HARP_KEYS) if (ImGui::Selectable((keyLabel(hk) + "###" + hk).c_str(), hk == k)) k = hk;
@@ -729,6 +746,20 @@ void settingsPage(App& a) {
     {"languages", "Language", languageSection}, {"folder", "Your songs", songsSection},
   };
   a.settingsSection = std::clamp(a.settingsSection, 0, (int)std::size(secs) - 1);
+  if (ui::stacked()) {  // narrow windows: the sections as a row of chips over the section, which takes the width
+    pageTitle(tr("Settings"), tr("Changes save as you make them"));
+    for (int i = 0; i < (int)std::size(secs); i++) {
+      const std::string label = L(secs[i].label);
+      if (i) {
+        ImGui::SameLine(0, 6);
+        if (ImGui::GetContentRegionAvail().x < font(ExtraBold)->CalcTextSizeA(13, FLT_MAX, 0, tr(secs[i].label)).x + 28) ImGui::NewLine();
+      }
+      if (chip(label.c_str(), i == a.settingsSection)) a.settingsSection = i;
+    }
+    ImGui::Dummy({0, 12});
+    secs[a.settingsSection].draw(a);
+    return;
+  }
   ImGui::BeginChild("sections", {232, 0});
   ImGui::PushFont(font(Black), 30);
   ImGui::TextUnformatted(tr("Settings"));
@@ -816,10 +847,12 @@ void rangeWindow(App& a) {
     }
   }
   bool open = true;
-  ImGui::SetNextWindowPos({300, 120}, ImGuiCond_FirstUseEver);
+  floatingWindowPos({300, 120});
   ImGui::SetNextWindowBgAlpha(1);
   if (ImGui::Begin(L("Find my range").c_str(), &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
-    ImGui::TextUnformatted(tr("Sing each note on a long \"ah\" for about 3 seconds, as steady as you can."));
+    ImGui::PushTextWrapPos(ImGui::GetMainViewport()->Size.x - 48);  // wraps only in a narrow window
+    ImGui::TextWrapped("%s", tr("Sing each note on a long \"ah\" for about 3 seconds, as steady as you can."));
+    ImGui::PopTextWrapPos();
     const char* asks[2] = {tr("Sing your lowest comfortable note"), tr("Then your highest comfortable note")};
     for (int i = 0; i < 2; i++) {
       ImGui::PushID(i);

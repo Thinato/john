@@ -49,7 +49,12 @@ enum Weight { SemiBold, ExtraBold, Black };
 ImFont* font(Weight w);  // ImGui::PushFont(font(Black), 32)
 // Sizes on the 4 px grid; radius 10-16 on controls and cards, chips fully round; touch targets at least 44 px.
 namespace ui {
-constexpr float grid = 4, touch = 44, radius = 12, radiusSmall = 10, radiusCard = 16, rail = 88;
+constexpr float grid = 4, touch = 44, radius = 12, radiusSmall = 10, radiusCard = 16, rail = 88, tabBarH = 64;
+// Narrow windows and phones (kb/notes/gui-theme-rail-pages.md), by the window's width: below stackBelow the pages' side
+// columns go under the main column; below tabBarBelow the left rail becomes a bottom tab bar and the page padding shrinks.
+constexpr float stackBelow = 960, tabBarBelow = 760;
+inline bool stacked() { return ImGui::GetIO().DisplaySize.x < stackBelow; }
+inline bool narrow() { return ImGui::GetIO().DisplaySize.x < tabBarBelow; }
 }
 
 // Widgets. Labels follow ImGui ("Text###id", see L()); every widget is keyboard-focusable and returns true when pressed.
@@ -70,7 +75,8 @@ void drawIcon(ImDrawList* dl, const char* name, ImVec2 center, float size, ImU32
 // ---------------- pages (Screen): the rail on the left picks one, the main area draws it ----------------
 enum class Screen { Home, Songs, Practice, Lessons, Import, Settings };
 struct App;
-void rail(App& a);  // gui_theme.cpp
+void rail(App& a);    // gui_theme.cpp: the left rail
+void tabBar(App& a);  // gui_theme.cpp: the same pages as a bottom tab bar, in narrow windows (ui::narrow())
 
 // gui_main.cpp: text and names every window uses
 std::string utf8(unsigned cp);
