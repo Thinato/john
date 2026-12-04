@@ -146,7 +146,7 @@ static const std::pair<const char*, unsigned> ICONS[] = {
   {"volume-2", 0xe1ab}, {"sun", 0xe178}, {"moon", 0xe11e}, {"metronome", 0xe6bc}, {"info", 0xe0f9},
   {"triangle-alert", 0xe193}, {"rotate-ccw", 0xe148}, {"headphones", 0xe0f1}, {"list-music", 0xe2e0},
   {"ellipsis", 0xe0b6}, {"guitar", 0xe55f}, {"piano", 0xe561}, {"mic-vocal", 0xe349}, {"arrow-up-right", 0xe04d},
-  {"skip-back", 0xe15f}, {"clock", 0xe087}, {"mic-off", 0xe119},
+  {"skip-back", 0xe15f}, {"mic-off", 0xe119},
 };
 
 void drawIcon(ImDrawList* dl, const char* name, ImVec2 center, float size, ImU32 c) {

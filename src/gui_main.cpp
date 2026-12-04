@@ -97,6 +97,8 @@ static Snap snapSetup(App& a) {
     if (w == "settings") a.page = Screen::Settings;
     else if (w == "range-test") a.showRange = true, a.rangeFrom = myInstrument(a.set), a.page = Screen::Settings;
     else if (w == "add-instrument") a.addingInstrument = true, a.settingsSection = 0, a.page = Screen::Settings;
+    else if (w.rfind("techniques", 0) == 0)  // Practice's Techniques card, for the note techniques:<event>
+      a.showTechniques = true, a.sel = w.size() > 11 ? std::atoi(w.c_str() + 11) : -1, a.page = Screen::Practice;
     else if (w == "import") a.page = Screen::Import;
 #ifndef __EMSCRIPTEN__
     else if (w == "import-audio") openImport(a);
