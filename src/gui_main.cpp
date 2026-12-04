@@ -71,7 +71,7 @@ static void writeSnapshot(const char* snapshot, int w, int h) {
 
 // JOHN_SNAPSHOT_* (dev aid, read once and only with JOHN_SNAPSHOT): the state to snapshot, set without clicking.
 // How to snapshot each window: kb/notes/gui-snapshot-convert-full-image.md, scripts/snap.sh.
-struct Snap { int frames = 5, cursor = -1; std::vector<float> mic, level; std::optional<std::vector<int>> review; };
+struct Snap { int frames = 5, cursor = -1; std::vector<float> mic, level; std::optional<std::vector<int>> review; bool partial = false; };
 
 // JOHN_SNAPSHOT_PAGE's words, in Screen order
 static const char* PAGES[] = {"home", "songs", "practice", "lessons", "import", "settings"};
@@ -138,7 +138,9 @@ static Snap snapSetup(App& a) {
   if (a.listen && !a.showRange) a.page = Screen::Practice;  // the transport shows the mic
   if (std::getenv("JOHN_SNAPSHOT_REVIEW")) {  // the end-of-run review; the values are the last scores before it
     sn.review.emplace();
-    for (auto& v : list(env("JOHN_SNAPSHOT_REVIEW"))) if (isdigit((unsigned char)v[0])) sn.review->push_back(std::atoi(v.c_str()));
+    for (auto& v : list(env("JOHN_SNAPSHOT_REVIEW")))
+      if (isdigit((unsigned char)v[0])) sn.review->push_back(std::atoi(v.c_str()));
+      else sn.partial |= v == "partial";  // a run that doesn't count for the best score
     a.page = Screen::Practice;
   }
   if (auto pg = env("JOHN_SNAPSHOT_PAGE"); !pg.empty()) {
@@ -169,7 +171,9 @@ static void snapFrame(App& a, const Snap& sn) {
     SongProgress before;
     before.last = *sn.review, before.plays = (int)before.last.size();
     for (int s : before.last) before.best = std::max(before.best, s);
-    showReview(a, summarize(*a.song, run), before);
+    RunSummary r = summarize(*a.song, run);
+    r.whole = !sn.partial;
+    showReview(a, r, before);
   }
   if (!a.listen || sn.mic.empty() || !a.song) return;
   const Instrument me = myInstrument(a.set);
@@ -268,6 +272,7 @@ int main() {
     if (snapshot) io.AddMousePosEvent(a.snapMouse.x, a.snapMouse.y);  // overrides the polled real cursor
     ImGui::NewFrame();
     try { poll(a); } catch (const std::exception&) {}  // e.g. data folder briefly unavailable; retry next poll
+    importPoll(a);  // may open a song and switch to Practice: before practiceUpdate() syncs the practice state to it
     practiceUpdate(a, io.DeltaTime);
     if (snapshot) snapFrame(a, sn), snapLevel(a, sn);
     if (a.set.light != light) applyTheme(light = a.set.light);
@@ -278,7 +283,6 @@ int main() {
     a.audio.metronome = a.set.metronome;
     a.audio.volume = a.set.volume;
 
-    importPoll(a);  // may switch to the Import page (a dropped file) or to Practice (a finished transcription)
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize(io.DisplaySize);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});

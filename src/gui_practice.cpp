@@ -7,18 +7,23 @@
 #include <cmath>
 
 // ---------------- playback & practice ----------------
+static bool valid(const App& a, int k) {  // order index k points at an event (a.order may be a frame stale after a reload)
+  return k >= 0 && k < (int)a.order.size() && a.order[k] >= 0 && a.order[k] < (int)a.song->events.size();
+}
+
 static bool tiedFromPrev(const App& a, int k) {  // note k only continues a tie, it is not played again
-  if (k <= 0 || k >= (int)a.order.size()) return false;
+  if (!valid(a, k - 1) || !valid(a, k)) return false;
   const Event& p = a.song->events[a.order[k - 1]];
   const Event& e = a.song->events[a.order[k]];
   return p.kind == Kind::Note && p.tie && e.kind == Kind::Note && p.midi == e.midi;
 }
 
 static int firstNoteFrom(const App& a, int k) {  // next note the player must actually play
-  while (k < (int)a.order.size()) {
+  const Instrument me = myInstrument(a.set);
+  for (; k < (int)a.order.size(); k++) {
+    if (!valid(a, k)) return (int)a.order.size();  // stale: no note to play until practiceUpdate() resyncs
     const Event& e = a.song->events[a.order[k]];
-    if (e.kind == Kind::Note && !tiedFromPrev(a, k) && myInstrument(a.set).plays(e.midi)) break;
-    k++;
+    if (e.kind == Kind::Note && !tiedFromPrev(a, k) && me.plays(e.midi)) break;
   }
   return k;
 }
@@ -41,7 +46,7 @@ static void resetPractice(App& a) {  // a new run: no marks, no holds
   a.waitK = firstNoteFrom(a, startOrder(a));
   a.stable = 0;
   a.needRelease = false;
-  a.holdK = -1, a.holdFor = 0, a.wrongMidi = 0, a.wrongFor = 0;
+  a.holdK = -1, a.hold = {}, a.heldMidi = 0, a.wrongMidi = 0, a.wrongFor = 0;
   a.heardTally.clear();
 }
 
@@ -86,8 +91,16 @@ void showReview(App& a, const RunSummary& r, const SongProgress& before) {
   a.reviewTips = coachTips(*a.song, r, myInstrument(a.set), 3, &a.reviewKinds);
 }
 
+bool beingHeld(const App& a, int ev) {
+  if (!a.listen || a.mode != App::Wait || !valid(a, a.holdK)) return false;
+  int k = a.holdK;
+  do if (a.order[k] == ev) return true;
+  while (++k < (int)a.order.size() && tiedFromPrev(a, k));
+  return false;
+}
+
 static void storeHold(App& a) {  // the held note's length so far, on the notes tied onto it too (the score draws it live)
-  const HoldResult h = holdLength(noteBeats(*a.song, a.order, a.holdK), a.bpm, a.holdFor);
+  const HoldResult h = holdLength(noteBeats(*a.song, a.order, a.holdK), a.bpm, a.hold.seconds);
   int k = a.holdK;
   do a.holds[a.order[k]] = h;
   while (++k < (int)a.order.size() && tiedFromPrev(a, k));
@@ -100,7 +113,8 @@ static void endRun(App& a) {  // the song finished or the player stopped: record
   finishHold(a);
   const std::vector<NoteResult> notes = runSoFar(a);
   if (notes.empty()) return;
-  const RunSummary r = summarize(*a.song, notes);
+  RunSummary r = summarize(*a.song, notes);
+  r.whole = wholeRun(*a.song, a.order, notes, myInstrument(a.set));  // a partial run isn't a best score
   const SongProgress before = songProgress(a.progress, a.current, a.set.instrument);
   recordRun(a.progress, a.current, a.set.instrument, r, today());
   try { saveProgress(a.progress); } catch (const std::exception&) {}
@@ -110,15 +124,18 @@ static void endRun(App& a) {  // the song finished or the player stopped: record
 // A run: Wait for me listens (the cursor waits on each note), Play along plays and listens, Listen only plays.
 static bool running(const App& a) { return a.mode == App::Wait ? a.listen : a.audio.playing(); }
 static void startRun(App& a) {
+  a.inRun = true;
   a.review.reset();
   resetPractice(a);
   if (a.mode != App::Listen) setMic(a, true);
   if (a.mode != App::Wait) startPlayback(a, startOrder(a), a.set.countIn);
 }
-static void stopRun(App& a) {
+static void stopRun(App& a) {  // Pause, the end of the song, or the mic turned off during a run
   a.audio.stop();
-  setMic(a, false);
-  endRun(a);
+  const bool run = a.inRun;
+  a.inRun = false;
+  if (a.mode != App::Listen) setMic(a, false);  // the run turned it on
+  if (run) endRun(a);  // once: a later frame or mic click can't record it again
 }
 
 // Wait for me, each frame with the mic on: the hold of the note just played, then the note the cursor waits on.
@@ -127,9 +144,11 @@ static void waitForMe(App& a, float dt, float recent, const Instrument& me) {
   // re-articulation: a cut (pitch jump), a tongued dip in level, or a real gap (2+ frames)
   a.dropFrames = a.heard == 0 ? a.dropFrames + 1 : 0;
   auto released = [&](int midi) { return (a.heard > 0 && std::abs(cents(midi)) > 100) || (a.held > 0 && recent < a.held * 0.4f) || a.dropFrames >= 2; };
-  if (a.holdK >= 0) {  // held from when it was first heard right until it stops or changes
-    if (released(a.song->events[a.order[a.holdK]].midi)) finishHold(a);
-    else a.holdFor += dt, storeHold(a);
+  if (a.holdK >= 0) {  // held from when it was first heard right until it isn't heard in tune for HOLD_RELEASE
+    const int midi = a.song->events[a.order[a.holdK]].midi;
+    const bool tongued = a.needRelease && a.held > 0 && recent < a.held * 0.4f;  // the repeat of a note: a new attack
+    if (!a.hold.frame(judgeNote(a.heard, midi, a.set.tolerance, me) == MicNote::Right, dt) || tongued) finishHold(a);
+    else storeHold(a);
   }
   a.cursor = a.holdK >= 0 ? a.order[a.holdK] : -1;  // the cursor stays on a note while it is held
   if (a.waitK >= (int)a.order.size()) {  // the last note played: the run ends when it stops
@@ -145,7 +164,8 @@ static void waitForMe(App& a, float dt, float recent, const Instrument& me) {
   if (a.heard > 0) a.held += (recent - a.held) * 0.2f;
   // another note held steadily (a quarter second) before the right one: the first try counts, for the review
   const int heardM = a.heard > 0 ? (int)std::lround(a.heard) : 0;
-  if (heardM && m != MicNote::Right && a.holdK < 0 && a.grades[ev] == App::None) {
+  const bool stillHeld = a.heldMidi && sameHeard(heardM, a.heldMidi, me);  // the note just held, lingering: no try yet
+  if (heardM && m != MicNote::Right && a.holdK < 0 && !stillHeld && a.grades[ev] == App::None) {
     a.wrongFor = heardM == a.wrongMidi ? a.wrongFor + dt : 0;
     a.wrongMidi = heardM;
     if (a.wrongFor >= 0.25) gradeWithTies(a, a.waitK, m == MicNote::Octave ? App::Octave : App::Miss), a.heardMidi[ev] = heardM;
@@ -155,7 +175,7 @@ static void waitForMe(App& a, float dt, float recent, const Instrument& me) {
     if (a.stable >= 0.08) {
       finishHold(a);
       if (a.grades[ev] == App::None) gradeWithTies(a, a.waitK, App::Good);
-      a.holdK = a.waitK, a.holdFor = a.stable;  // the hold started when it was first heard right
+      a.holdK = a.waitK, a.hold = {a.stable}, a.heldMidi = e.midi;  // the hold started when it was first heard right
       storeHold(a);
       a.waitK = firstNoteFrom(a, a.waitK + 1);
       a.needRelease = a.waitK < (int)a.order.size() && sameHeard(a.song->events[a.order[a.waitK]].midi, e.midi, me);  // a singer's octave leap too
@@ -169,6 +189,7 @@ void practiceUpdate(App& a, float dt) {
   auto order = playOrder(*a.song);
   if (a.practiceFor != a.current || order != a.order || a.grades.size() != a.song->events.size()) {  // new or edited song
     a.audio.stop();
+    a.inRun = false;  // the run was of the old song
     if (a.practiceFor != a.current) a.bpm = a.song->tempo ? (float)a.song->tempo : (float)a.set.tempo, a.review.reset();
     a.practiceFor = a.current;
     a.order = std::move(order);
@@ -239,10 +260,8 @@ void practiceUpdate(App& a, float dt) {
       }
     }
   } else {
-    if (a.audio.performance().length > 0) {  // finished
-      a.audio.stop();
-      if (a.mode == App::PlayAlong && a.listen) stopRun(a);
-    }
+    if (a.audio.performance().length > 0) a.audio.stop();  // finished (the device; the performance stays)
+    if (a.inRun && a.mode != App::Wait) stopRun(a);  // play along or listen: the song ended
     if (a.listen && a.mode == App::Wait) waitForMe(a, dt, recent, me);
   }
   if (a.cursor < 0 && prevCursor >= 0) a.cursorSys = -1;
@@ -423,6 +442,7 @@ void transportBar(App& a) {
     if (segmented("mode", mode, {modes[0].c_str(), modes[1].c_str(), modes[2].c_str()}, width)) {
       a.audio.stop();  // a new mode drops the run
       setMic(a, false);
+      a.inRun = false;
       a.mode = mode;
       resetPractice(a);
     }
@@ -511,7 +531,11 @@ void transportBar(App& a) {
   dl()->AddRectFilled(po, po + ImVec2(pillW, 44), col(p.ground), ui::radius);
   ImGui::BeginGroup();
   ImGui::SetCursorScreenPos(po + ImVec2(8, 8));
-  if (ImGui::InvisibleButton("##mic", {32, 28})) a.mode == App::Wait ? (a.listen ? stopRun(a) : startRun(a)) : setMic(a, !a.listen);
+  if (ImGui::InvisibleButton("##mic", {32, 28})) {
+    if (a.mode == App::Wait) a.listen ? stopRun(a) : startRun(a);
+    else if (a.listen && a.inRun && a.mode == App::PlayAlong) stopRun(a);  // the mic off ends the run: it is recorded
+    else setMic(a, !a.listen);
+  }
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", a.listen ? tr("The mic is on. Click to turn it off.") : tr("The mic is off. Click to turn it on (Play turns it on too)."));
   drawIcon(dl(), a.listen ? "mic" : "mic-off", ImGui::GetItemRectMin() + ImVec2(16, 14), 18, col(a.listen ? p.go : p.muted));
   ImGui::SameLine(0, 6);
@@ -793,7 +817,7 @@ static void hearingCard(App& a, const Instrument& me) {
   // HOLD IT (wait for me): the note being held, or the one waiting, against its written length
   if (a.listen && a.mode == App::Wait && (a.holdK >= 0 || a.waitK < (int)a.order.size())) {
     const int k = a.holdK >= 0 ? a.holdK : a.waitK;
-    const double written = noteBeats(*a.song, a.order, k), held = (a.holdK >= 0 ? a.holdFor : a.stable) * a.bpm / 60;
+    const double written = noteBeats(*a.song, a.order, k), held = (a.holdK >= 0 ? a.hold.seconds : a.stable) * a.bpm / 60;
     ImGui::Dummy({0, 2});
     sectionLabel(tr("HOLD IT"));
     textRight(written <= 1 ? trf("%s of %s beat", beatCount(held).c_str(), beatCount(written).c_str())
@@ -862,7 +886,7 @@ static void coachStrip(App& a, const RunSummary* live) {
   }
   if (a.listen && a.mode == App::Wait && (a.holdK >= 0 || a.waitK < (int)a.order.size())) {  // HOLD IT, as on the Hearing card
     const int hk = a.holdK >= 0 ? a.holdK : a.waitK;
-    const double written = noteBeats(*a.song, a.order, hk), held = (a.holdK >= 0 ? a.holdFor : a.stable) * a.bpm / 60;
+    const double written = noteBeats(*a.song, a.order, hk), held = (a.holdK >= 0 ? a.hold.seconds : a.stable) * a.bpm / 60;
     bar(mw, 8, written > 0 ? float(held / written) : 0, held > written * (1 + HOLD_TOLERANCE) ? p.octave : p.go);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("HOLD IT"));
   }
@@ -977,7 +1001,7 @@ static void reviewModal(App& a) {
   if (iconButton("##close", "x", tr("Close"))) close = true;
 
   // stars (the lessons' 60/80/95%), the title by score, the song, tempo and mode
-  const int stars = lessonStars(r.score);
+  const int stars = r.whole ? lessonStars(r.score) : 0;  // a partial run earns none
   const ImVec2 so = {ImGui::GetWindowPos().x + ImGui::GetWindowWidth() / 2 - 48, ImGui::GetCursorScreenPos().y};
   ImGui::Dummy({0, 30});
   for (int i = 0; i < 3; i++) star(so + ImVec2(i * 48.0f, 14), 15, i < stars ? p.gold : p.line);
@@ -986,15 +1010,16 @@ static void reviewModal(App& a) {
   const char* MODES[] = {"Wait for me", "Play along", "Listen"};
   centred(songText(*a.song, a.song->title) + " · " + trf("%d bpm", (int)std::lround(a.bpm)) + " · " + tr(MODES[std::clamp(a.mode, 0, 2)]), 15, SemiBold, p.muted);
   // the best score and the last one, from the progress before this run
-  std::string best = before.plays == 0 ? tr("Your first score on this song")
+  std::string best = !r.whole ? tr("Partial run: not counted for your best")
+                   : before.plays == 0 ? tr("Your first score on this song")
                    : r.score > before.best ? trf("New best! Your best was %d%%.", before.best)
                                            : trf("Your best: %d%%", before.best);
-  if (!before.last.empty()) {
+  if (r.whole && !before.last.empty()) {
     const int d = r.score - before.last.back();
     best += " · " + (d ? trf("%s since last time", ((d > 0 ? "+" : "") + std::to_string(d) + "%").c_str()) : std::string(tr("the same as last time")));
   }
   ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 8);
-  centred(best, 14, ExtraBold, before.plays && r.score > before.best ? p.gold : p.soft);
+  centred(best, 14, ExtraBold, r.whole && before.plays && r.score > before.best ? p.gold : p.soft);
 
   // the score ring and the rows
   beginBox("score");

@@ -18,6 +18,16 @@ struct HoldResult {
 };
 // writtenBeats: noteBeats(); heldSeconds: from when the note was first heard right to when it stopped or changed.
 HoldResult holdLength(double writtenBeats, double bpm, double heldSeconds);
+// Wait for me: the clock of the note being held. One frame the mic misses it or hears another pitch (an octave slip, a
+// cut or tap in a roll) doesn't end it: only HOLD_RELEASE seconds in a row without it does, and a gap shorter than that
+// counts as held.
+constexpr double HOLD_RELEASE = 0.05;
+struct HoldTimer {
+  double seconds = 0;  // held so far (start it at the time the note was first heard right)
+  double off = 0;      // how long in a row the held note hasn't been heard in tune
+  // One frame: `right` = the mic hears the held note in tune. False once the hold has ended.
+  bool frame(bool right, double dt);
+};
 // Written length in beats of the note at playOrder() index k plus the notes tied onto it (one sound to hold).
 double noteBeats(const Song& s, const std::vector<int>& order, int k);
 // Beats rounded to the nearest quarter, for hold tips: "1", "½", "1½", "2¾".
@@ -46,6 +56,8 @@ struct RunSummary {
   int score = 0;                   // % of notes in tune, rounded; hold length doesn't count
   std::map<int, int> bars;         // bar -> % of its notes in tune (Review: bar by bar)
   std::vector<RunProblem> problems;  // in run order
+  bool whole = true;               // from the song's first note to its last (wholeRun()): only then it counts for the
+                                   // best score, the last scores and the play count (recordRun())
 };
 // Pass only the notes the run covered, in run order.
 RunSummary summarize(const Song& s, const std::vector<NoteResult>& notes);
@@ -54,6 +66,8 @@ RunSummary summarize(const Song& s, const std::vector<NoteResult>& notes);
 // the first graded one to the last; notes between them nobody played stay None. Empty when nothing was graded.
 std::vector<NoteResult> runNotes(const Song& s, const std::vector<int>& order, const std::vector<NoteResult>& byEvent,
                                  const Instrument& player);
+// The run (runNotes()) went from the first note `player` plays in the song to the last one.
+bool wholeRun(const Song& s, const std::vector<int>& order, const std::vector<NoteResult>& run, const Instrument& player);
 // Up to `max` short tips in the viewer language (tr()), most useful first. Whistle advice (fingering, blowing softer
 // or harder) only when `in` has whistle fingering charts (Instrument::hints); plain advice otherwise.
 // `kinds`, when given, gets what each tip is about (the coach's badges), one per tip.
@@ -78,8 +92,9 @@ struct Progress {
 };
 Progress loadProgress();           // missing -> empty; a broken file is kept as progress.bad.json and reads as empty
 void saveProgress(const Progress& p);
-// Records a run of `song` played on `instrument` (Settings::instrument): score, play count, the day, recent songs.
-// A run with no notes is ignored. Doesn't save.
+// Records a run of `song` played on `instrument` (Settings::instrument): the day and recent songs, and when the run
+// is whole (RunSummary::whole) the score and the play count; a partial run is no best score. A run with no notes is
+// ignored. Doesn't save.
 void recordRun(Progress& p, const std::string& song, const std::string& instrument, const RunSummary& run,
                const std::string& today);
 void songOpened(Progress& p, const std::string& song);  // moves it to the front of recent; doesn't save

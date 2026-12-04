@@ -20,7 +20,10 @@ fs::path songPath(const std::string& id) { return dataDir() / "songs" / (id + ".
 void practice(App& a, const std::string& id) {
   if (id != a.current || !a.song) { a.sel = -1; open(a, id); }
   a.page = Screen::Practice;
-  if (a.song) { songOpened(a.progress, id); saveProgress(a.progress); }  // Home's recent songs
+  if (a.song) {  // Home's recent songs
+    songOpened(a.progress, id);
+    try { saveProgress(a.progress); } catch (const std::exception&) {}  // e.g. the folder is read-only: kept in memory
+  }
 }
 
 void open(App& a, const std::string& id) {
@@ -70,6 +73,11 @@ void poll(App& a) {
   if (auto cat = instruments(); cat != a.catalog) {
     a.catalog = cat;
     for (auto& [id, m] : a.meta) m.mtime = {};  // judged again below
+    // delete_instrument also took it out of settings.json (My instruments, maybe the one being practised): take that
+    // over, or our stale copy would be written back with the next setting changed here
+    const Settings disk = loadSettings();
+    auto mine = [](auto& s) { return std::tie(s.instruments, s.instrument, s.whistle, s.harp); };
+    if (mine(disk) != mine(a.saved)) mine(a.set) = mine(a.saved) = mine(disk);
   }
   std::error_code ec;
   std::string newest;
@@ -96,7 +104,7 @@ void poll(App& a) {
   }
 }
 
-// Practice's side panel: the selected note (techniques, comment), then the legend.
+// Practice's Techniques card: the selected note's techniques and comment.
 void noteDetails(App& a) {
   Song& s = *a.song;
   const Instrument me = myInstrument(a.set);
@@ -500,7 +508,8 @@ static void details(App& a, int now, bool inlined = false) {
   const std::string mine = instName(me);
   const auto mit = a.meta.find(a.current);
   const Playability play = mit != a.meta.end() ? mit->second.play : Playability{};
-  const bool fresh = mit != a.meta.end() && mit->second.mtime == a.songMtime;  // the verdict is for this version of the file
+  std::error_code ec;  // the verdict is for the file on disk now: an agent edit since the last poll must not be transposed again
+  const bool fresh = mit != a.meta.end() && mit->second.mtime == fs::last_write_time(songPath(a.current), ec) && !ec;
   const SongProgress sp = songProgress(a.progress, a.current, a.set.instrument);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const float w = ImGui::GetContentRegionAvail().x;

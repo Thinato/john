@@ -164,7 +164,9 @@ struct App {
   std::vector<TipKind> reviewKinds;     // what each of reviewTips is about (the badges)
   SongProgress reviewBefore;            // the song's progress before the reviewed run: best, last scores
   int holdK = -1;               // wait for me: order index of the note being held (holds), -1 = none
-  double holdFor = 0;           // its seconds so far, from when it was first heard right
+  HoldTimer hold;               // its time so far, from when it was first heard right (one stray frame doesn't end it)
+  int heldMidi = 0;             // the note last held: hearing it again is not a wrong try at the next one
+  bool inRun = false;           // a run is going (startRun() .. stopRun()): it ends once, recorded once
   int wrongMidi = 0;            // wait for me: a wrong note heard steadily on the waiting note (graded on the first try)
   double wrongFor = 0;
   std::map<int, int> heardTally;  // play along: rounded written MIDI heard per frame of the note being graded
@@ -254,6 +256,7 @@ void drawScore(App& a, Song& s);
 void practiceUpdate(App& a, float dt);
 void transportBar(App& a);
 void showReview(App& a, const RunSummary& r, const SongProgress& before);  // the end-of-run review over Practice
+bool beingHeld(const App& a, int ev);  // wait for me: event ev is the note being held now, or tied onto it
 
 // gui_settings.cpp: the instrument editor and Find my range (floating windows over the Settings page)
 void instrumentCombo(const char* label, std::string& v, const char* none, const std::string& whistle = "D",
