@@ -47,9 +47,17 @@ struct RunSummary {
 };
 // Pass only the notes the run covered, in run order.
 RunSummary summarize(const Song& s, const std::vector<NoteResult>& notes);
+// The notes a run covered, in run order, from the per-event results (byEvent[ev], grades as the GUI keeps them):
+// the notes of playOrder() `order` the player plays (no rests, no tied continuations, none `player` can't play), from
+// the first graded one to the last; notes between them nobody played stay None. Empty when nothing was graded.
+std::vector<NoteResult> runNotes(const Song& s, const std::vector<int>& order, const std::vector<NoteResult>& byEvent,
+                                 const Instrument& player);
 // Up to `max` short tips in the viewer language (tr()), most useful first. Whistle advice (fingering, blowing softer
 // or harder) only when `in` has whistle fingering charts (Instrument::hints); plain advice otherwise.
-std::vector<std::string> coachTips(const Song& s, const RunSummary& r, const Instrument& in, int max = 3);
+// `kinds`, when given, gets what each tip is about (the coach's badges), one per tip.
+enum class TipKind { Wrong, Octave, Missed, Short, Long, Praise };
+std::vector<std::string> coachTips(const Song& s, const RunSummary& r, const Instrument& in, int max = 3,
+                                   std::vector<TipKind>* kinds = nullptr);
 
 // ---- saved progress ----
 constexpr int LAST_SCORES = 6, RECENT_SONGS = 20;
