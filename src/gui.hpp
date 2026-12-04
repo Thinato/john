@@ -39,6 +39,7 @@ struct Palette {
   ImU32 inTune, octave, wrong, gold;             // graded notes on paper, octave off / warnings, wrong note, streaks
 };
 const Palette& pal();
+void onPaper(bool on);  // true: pal() (and the widgets) give the light palette, for drawing on the score's paper; false: back
 void applyTheme(bool light);  // ImGui style colours and sizes; main() calls it when Settings::light changes
 void loadFonts();             // Nunito (with Noto Sans for missing glyphs), Bravura, the Lucide icons; before the first frame
 
