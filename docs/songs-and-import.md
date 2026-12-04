@@ -7,7 +7,7 @@ How songs get into John, where they are kept, and the lessons that come with it.
 The rail on the left switches between John's pages:
 
 - **Home**: continue the song you have open, and the first lessons.
-- **Songs**: the song list. Click a song to see its details (folder, instrument, key), double-click it or press *Practice* to play it.
+- **Songs**: the song list, grouped by level (folder), with your best score, how the song fits your instrument and when you last played it. Search by title, key or time signature, filter by level, sort by level, recently played, best score or title. Click a song to see its details on the right: how it fits, key, time, tempo, its range against your instrument's, your last scores, notes and techniques. Double-click it or press the green button (*Start learning*, *Practise*, *Practise in G* for a song that fits only in another key, *Open anyway* for one that doesn't fit) to play it. The pencil button edits its folder, what it was written for and the key it plays in; the ... button has *Follow agent* and the data folder (on the web, the desktop app). *Playing on* switches between your instruments (Settings → My instruments).
 - **Practice**: the sheet, with Play, the mic, the sheet options (hints, zoom), the selected note's techniques and the legend.
 - **Lessons**: the lessons that come with John, in order.
 - **Import**: Import song, and on the desktop Import audio.
@@ -51,7 +51,7 @@ How the reader is built and licensed: see [Web version](web.md#the-image-reader)
 
 ## Folders
 
-Songs are grouped into folders: Lessons, Beginner, Intermediate, Advanced, or any name. The agent files new songs by difficulty. You can move a song with the Folder picker in the viewer.
+Songs are grouped into folders: Lessons, Beginner, Intermediate, Advanced, or any name. The agent files new songs by difficulty. You can move a song with the Folder picker (the pencil button on the Songs page).
 
 ## Where songs are kept
 
