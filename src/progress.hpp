@@ -20,6 +20,8 @@ struct HoldResult {
 HoldResult holdLength(double writtenBeats, double bpm, double heldSeconds);
 // Written length in beats of the note at playOrder() index k plus the notes tied onto it (one sound to hold).
 double noteBeats(const Song& s, const std::vector<int>& order, int k);
+// Beats rounded to the nearest quarter, for hold tips: "1", "½", "1½", "2¾".
+std::string beatCount(double beats);
 
 // ---- run summary ----
 // One graded note of a run. The GUI's App::Grade maps to it: Good -> Good, Octave -> Octave, Miss -> Wrong, a note

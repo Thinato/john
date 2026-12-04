@@ -21,6 +21,9 @@ TEST(hold_length) {
     assert(noteBeats(s, order, 1) == 1);  // the tied D on its own
     assert(noteBeats(s, order, 2) == 1);  // E tied to F: a different note, not held over
     assert(noteBeats(s, order, 3) == 4 && noteBeats(s, order, 4) == 0 && noteBeats(s, order, -1) == 0);
+    // beats in hold tips: nearest quarter
+    assert(beatCount(1) == "1" && beatCount(1.5) == "1½" && beatCount(0.5) == "½" && beatCount(2.8) == "2¾");
+    assert(beatCount(0.1) == "0" && beatCount(1.9) == "2" && beatCount(0.25) == "¼" && beatCount(-1) == "0");
 }
 
   // run summary: counts per kind, score, bar by bar, problems; coach tips from it (whistle advice only on the whistle)

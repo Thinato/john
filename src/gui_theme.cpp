@@ -26,6 +26,7 @@ static const Palette LIGHT = {
 };
 static const Palette* gPal = &DARK;
 const Palette& pal() { return *gPal; }
+void onPaper(bool on) { static const Palette* theme = gPal; if (on) theme = gPal, gPal = &LIGHT; else gPal = theme; }
 
 static ImU32 mix(ImU32 a, ImU32 b, float t) {
   ImVec4 x = ImGui::ColorConvertU32ToFloat4(a), y = ImGui::ColorConvertU32ToFloat4(b);

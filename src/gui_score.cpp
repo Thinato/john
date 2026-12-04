@@ -1,7 +1,11 @@
-// The score: staff notation of the open song with fingering charts, technique marks, lyrics and the pitch track.
+// The score: staff notation of the open song with fingering charts, technique marks, lyrics and the pitch track, on a
+// paper card with a header (bar, progress, time, how much of the sheet to show), grade colours and hold bars (#24).
 #include "gui.hpp"
 #include <algorithm>
+#include <climits>
 #include <cmath>
+
+static ImU32 alpha(ImU32 c, float a) { return (c & ~IM_COL32_A_MASK) | (ImU32(a * 255) << IM_COL32_A_SHIFT); }
 
 // Displayed note value: base length (192 whole .. 6 32nd) and dots. Tuplet notes show their written value.
 struct Value { int base = 48, dots = 0; };
@@ -54,7 +58,7 @@ struct Page {
   const float sp = a.set.zoom;
   ImVec2 origin = ImGui::GetCursorScreenPos();
   float width = ImGui::GetContentRegionAvail().x;
-  Score sc{ImGui::GetWindowDrawList(), sp};
+  Score sc{ImGui::GetWindowDrawList(), sp, pal().ink};  // drawScore() draws under onPaper(): the light palette
   std::vector<Pos> pos = positions(s);
   std::vector<Accidental> acc = accidentals(s);
   const float headW = sp * 1.18f, accW = sp * 1.3f;
@@ -69,8 +73,15 @@ struct Page {
   const float lyS = sp * 1.6f;  // lyrics text size
   const bool showLyrics = a.set.lyrics;  // off: no lyrics drawn and no room kept for them
   const int absF = std::abs(s.key.fifths);
-  const ImU32 ink = sc.ink, red = IM_COL32(200, 40, 40, 255), techCol = IM_COL32(205, 95, 0, 255);
+  const ImU32 ink = sc.ink;
   const float thin = std::max(1.0f, sp * 0.12f);
+  int first = 0, last = INT_MAX;  // the systems shown (pickSystems): all of them, or 1 or 3 from the cursor's
+  bool shown(int sys) const { return sys >= first && sys < last; }
+  ImVec2 mouse = ImGui::GetIO().MousePos;
+  bool hoverable = ImGui::IsWindowHovered();
+  std::string hoverMark;  // the technique mark under the mouse (drawMarks), "" = none
+  int hoverHold = -1;     // the note whose hold bar is under the mouse (drawHolds), -1 = none
+  bool over(ImVec2 p0, ImVec2 p1) const { return hoverable && mouse.x >= p0.x && mouse.x < p1.x && mouse.y >= p0.y && mouse.y < p1.y; }
 
   std::vector<Slot> slots;                 // breakLines
   std::vector<std::pair<int, int>> lines;  // slot ranges per system
@@ -96,6 +107,7 @@ struct Page {
 
   void breakLines();
   void measureSystems();
+  void pickSystems();
   void placeNotes();
   void groupBeams();
   int drawPaper();  // returns the hovered note's event, or -1
@@ -106,10 +118,13 @@ struct Page {
   void drawNote(int k);
   void drawMarks(const Slot& sl, const Event& e, float top);
   void drawChart(const Slot& sl, const Event& e, const Fingering& f);
+  void drawHolds();
   void drawLyrics();
   bool drawPitchTrack();  // returns whether the mouse is over a strip
   void drawBeams();
   void noteTooltip(int hovered);
+  void markTooltip();
+  void holdTooltip();
 };
 
 void Page::breakLines() {
@@ -161,6 +176,18 @@ void Page::measureSystems() {
     bool words = showLyrics && std::any_of(slots.begin() + f, slots.begin() + t, [&](const Slot& sl) { return !s.events[sl.ev].lyric.empty(); });
     sysY.push_back(sysY.back() + sysH + bassDy + (room.back().above + room.back().below) * sp / 2 + stripH + (words ? sp * 2.4f : 0));
   }
+}
+
+void Page::pickSystems() {
+  // 1 line / 3 lines: the system holding the cursor (else the selected note, else the first) and the next ones, moved
+  // up to the top; drawScore() clips the others away
+  last = (int)lines.size();
+  if (a.sheetView == 2 || lines.empty()) return;
+  const int at = a.cursor >= 0 ? a.cursor : a.sel;
+  for (auto& sl : slots) if (sl.ev == at) { first = sl.sys; break; }
+  last = std::min(last, first + (a.sheetView == 0 ? 1 : 3));
+  const float dy = sysY[first] - origin.y;
+  for (auto& y : sysY) y -= dy;
 }
 
 void Page::placeNotes() {
@@ -216,23 +243,25 @@ void Page::groupBeams() {
 }
 
 int Page::drawPaper() {
-  // ---- paper, hover ----
-  totalH = sysY.back() - origin.y + sp * 2;
-  sc.dl->AddRectFilled(origin, {origin.x + width, origin.y + totalH}, IM_COL32(252, 250, 244, 255), 4);
-  ImVec2 mouse = ImGui::GetIO().MousePos;
+  // ---- hover, the selected note, the cursor's green column (the card's paper is drawScore's) ----
+  totalH = sysY[last] - sysY[first] + sp * 2;
   int hovered = -1;
+  const float r = sp * 0.8f;
   for (auto& sl : slots) {
-    if (s.events[sl.ev].kind != Kind::Note) continue;
+    if (s.events[sl.ev].kind != Kind::Note || !shown(sl.sys)) continue;
     float top = sysY[sl.sys], h = sysHOf(sl.sys) - stripH;
     if (sl.ev == a.snapHover) a.snapMouse = {sl.x + sl.w / 2, top + h / 2};  // JOHN_SNAPSHOT_HOVER: main() moves the mouse here
-    if (mouse.x >= sl.x && mouse.x < sl.x + sl.w && mouse.y >= top && mouse.y < top + h && ImGui::IsWindowHovered())
-      hovered = sl.ev;
-    if (sl.ev == a.sel || sl.ev == hovered)
-      sc.dl->AddRectFilled({sl.x, top + sp}, {sl.x + sl.w, top + h - sp},
-                           sl.ev == a.sel ? IM_COL32(120, 170, 255, 70) : IM_COL32(0, 0, 0, 18), 3);
+    if (over({sl.x, top}, {sl.x + sl.w, top + h})) hovered = sl.ev;
+    const ImVec2 c0{sl.x + 1, top + sp}, c1{sl.x + sl.w - 1, top + h - sp};
     if (sl.ev == a.cursor) {
-      sc.dl->AddRectFilled({sl.x, top + sp}, {sl.x + sl.w, top + h - sp}, IM_COL32(60, 200, 90, 70), 3);
-      if (sl.sys != a.cursorSys) {  // keep the cursor's line in view, without fighting manual scrolling
+      sc.dl->AddRectFilled(c0, c1, alpha(pal().go, 0.28f), r);
+      sc.dl->AddRect(c0, c1, pal().go, r, ImDrawFlags_None, 2.0f);
+    } else if (sl.ev == a.sel) {
+      sc.dl->AddRectFilled(c0, c1, alpha(ink, 0.1f), r);
+      sc.dl->AddRect(c0, c1, alpha(ink, 0.35f), r, ImDrawFlags_None, 1.0f);
+    } else if (sl.ev == hovered) sc.dl->AddRectFilled(c0, c1, alpha(ink, 0.06f), r);
+    if (sl.ev == a.cursor && a.sheetView == 2) {
+      if (sl.sys != a.cursorSys) {  // whole song: keep the cursor's line in view, without fighting manual scrolling
         a.cursorSys = sl.sys;
         float contentY = top - (ImGui::GetWindowPos().y - ImGui::GetScrollY());
         if (contentY < ImGui::GetScrollY() || contentY + h > ImGui::GetScrollY() + ImGui::GetWindowHeight())
@@ -251,8 +280,8 @@ void Page::drawStaves() {
   // ---- systems: staff, clef, key, time ----
   for (int sys = 0; sys < (int)lines.size(); sys++) {
     if (lines[sys].first == lines[sys].second) continue;
-    const Slot& last = slots[lines[sys].second - 1];
-    float x0 = origin.x + margin, x1 = last.x + last.w;
+    const Slot& end = slots[lines[sys].second - 1];
+    float x0 = origin.x + margin, x1 = end.x + end.w;
     if (grand) {  // brace (1 em = its height) and the line joining the staves
       float h = bassDy + sp * 4, size = h * gMusicScale, top = staffTop(sys);
       sc.dl->AddText(gMusic, size, ImVec2(x0 - sp * 1.5f, top + h - gMusic->GetFontBaked(size)->Ascent), ink, utf8(Brace).c_str());
@@ -345,18 +374,21 @@ void Page::drawNote(int k) {
   float top = staffTop(sl.sys);
   Fingering f = whistle ? finger(inst.key, e.midi) : Fingering{"", 0, inst.plays(e.midi)};
   App::Grade g = sl.ev < (int)a.grades.size() ? a.grades[sl.ev] : App::None;
-  ImU32 col = !f.ok ? red
-              : g == App::Good ? IM_COL32(30, 150, 60, 255)
-              : g == App::Miss ? IM_COL32(210, 40, 40, 255)
-              : g == App::Octave ? IM_COL32(225, 140, 0, 255)
-              : sl.ev == a.sel ? IM_COL32(30, 90, 220, 255) : ink;
+  const ImU32 col = !f.ok || g == App::Miss ? pal().wrong : g == App::Good ? pal().inTune : g == App::Octave ? pal().octave : ink;
   float lx0 = sl.headX - sp * 0.45f, lx1 = sl.headX + headW + sp * 0.45f;
   const int b0 = sl.bass ? 18 : 30;  // bottom line of the note's staff
   for (int L = b0 - 2; L >= sl.step; L -= 2) sc.line(lx0, yOf(sl.sys, L, sl.bass), lx1, yOf(sl.sys, L, sl.bass), thin, ink);
   for (int L = b0 + 10; L <= sl.step; L += 2) sc.line(lx0, yOf(sl.sys, L, sl.bass), lx1, yOf(sl.sys, L, sl.bass), thin, ink);
   if (acc[sl.ev].shown)
     sc.glyph(acc[sl.ev].alter > 0 ? Sharp : acc[sl.ev].alter < 0 ? Flat : Natural, sl.headX - sp * 1.2f, sl.y, col);
-  sc.glyph(sl.v.base >= WHOLE ? HeadWhole : sl.v.base == WHOLE / 2 ? HeadHalf : HeadBlack, sl.headX, sl.y, col);
+  if (g == App::Miss) {  // a wrong note gets a square head, tilted like a notehead (filled, or open for half and whole)
+    const float c = 0.94f, sn = -0.34f, hw = headW * 0.46f, hh = sp * 0.44f, cx = sl.headX + headW / 2;
+    ImVec2 q[4];
+    const float px[4] = {-hw, hw, hw, -hw}, py[4] = {-hh, -hh, hh, hh};
+    for (int i = 0; i < 4; i++) q[i] = {cx + px[i] * c - py[i] * sn, sl.y + px[i] * sn + py[i] * c};
+    if (sl.v.base >= WHOLE / 2) sc.dl->AddQuad(q[0], q[1], q[2], q[3], col, sp * 0.22f);
+    else sc.dl->AddQuadFilled(q[0], q[1], q[2], q[3], col);
+  } else sc.glyph(sl.v.base >= WHOLE ? HeadWhole : sl.v.base == WHOLE / 2 ? HeadHalf : HeadBlack, sl.headX, sl.y, col);
   if (sl.v.base < WHOLE) {
     sc.line(sl.stemX, sl.y, sl.stemX, sl.stemEnd, sp * 0.12f, col);
     int nb = beamCount(sl.v.base);
@@ -388,12 +420,26 @@ void Page::drawNote(int k) {
 
 void Page::drawMarks(const Slot& sl, const Event& e, float top) {
   // techniques above the note, breath mark after it: the marks my instrument shows (#86), or all of them
+  // Hovering one shows its name and what it means (markTooltip), on a raised patch like the mockup's
   float tTop = std::min({top - sp * 0.8f, sl.y - sp, sl.up ? sl.stemEnd : sl.y}) - sp * 0.4f;
+  const ImU32 techCol = pal().soft;
+  auto patch = [&](const std::string& t, ImVec2 p0, ImVec2 p1) {
+    if (!shown(sl.sys) || !over(p0, p1)) return;
+    hoverMark = t;
+    sc.dl->AddRectFilled(p0, p1, pal().raised, sp * 0.4f);
+  };
   for (auto& t : a.set.allMarks ? e.techniques : marks(e.techniques, inst).shown) {
-    if (t == "breath") { sc.glyph(BreathComma, sl.x + sl.w - sp * 0.6f, top - sp * 0.5f, techCol); continue; }
+    if (t == "breath") {
+      const float bx = sl.x + sl.w - sp * 0.6f, by = top - sp * 0.5f;
+      patch(t, {bx - sp * 0.3f, by - sp * 1.4f}, {bx + sp * 1.0f, by + sp * 0.3f});
+      sc.glyph(BreathComma, bx, by, techCol);
+      continue;
+    }
     auto it = std::find_if(a.techs.begin(), a.techs.end(), [&](auto& x) { return x.id == t; });
     std::string sym = it != a.techs.end() ? it->symbol : t;
     tTop -= sp * 2.1f;
+    const float tw = gText->CalcTextSizeA(sp * 2.2f, FLT_MAX, 0, sym.c_str()).x / 2 + sp * 0.4f;
+    patch(t, {sl.cx - tw, tTop + sp * 0.1f}, {sl.cx + tw, tTop + sp * 2.1f});
     sc.text(sym, sl.cx, tTop, sp * 2.2f, techCol);
   }
 }
@@ -412,10 +458,30 @@ void Page::drawChart(const Slot& sl, const Event& e, const Fingering& f) {
       sc.dl->AddCircle(c, r, ink, 0, std::max(1.0f, sp * 0.1f));
     }
     if (f.octave) sc.text(std::string(f.octave, '+'), sl.cx, chartTop + sp * 6.9f, sp * 1.6f, ink);
-  } else if (whistle) sc.text("?", sl.cx, chartTop + sp * 2, sp * 2, red);
+  } else if (whistle) sc.text("?", sl.cx, chartTop + sp * 2, sp * 2, pal().wrong);
   std::string nm = noteName(spell(s.key, e.midi));
   nm.pop_back();
-  sc.text(nm, sl.cx, chartTop + sp * (whistle ? 8.4f : 1.0f), sp * 1.4f, IM_COL32(110, 110, 110, 255));
+  sc.text(nm, sl.cx, chartTop + sp * (whistle ? 8.4f : 1.0f), sp * 1.4f, pal().muted);
+}
+
+void Page::drawHolds() {
+  // ---- hold bars (wait for me): under each note held, a track and how much of it was held, up to 125% ----
+  // green within ±15% (HOLD_TOLERANCE), orange otherwise, go-green while it is being held
+  const float h = std::max(4.0f, sp * 0.55f);
+  for (auto& sl : slots) {
+    if (sl.ev >= (int)a.holds.size() || !a.holds[sl.ev] || a.holds[sl.ev]->ratio <= 0) continue;
+    const HoldResult& hr = *a.holds[sl.ev];
+    const bool live = a.listen && a.mode == App::Wait && sl.ev == a.cursor;
+    const float tw = std::max(headW * 1.6f, std::min(sl.w - sp * 0.6f, sp * 3.2f));
+    const ImVec2 t0{sl.cx - tw / 2, chartTopOf(sl.sys) - sp * 0.4f - h}, t1{t0.x + tw, t0.y + h};
+    if (shown(sl.sys) && over({t0.x - sp * 0.3f, t0.y - sp * 0.4f}, {t1.x + sp * 0.3f, t1.y + sp * 0.4f})) {
+      hoverHold = sl.ev;
+      sc.dl->AddRectFilled({t0.x - sp * 0.3f, t0.y - sp * 0.3f}, {t1.x + sp * 0.3f, t1.y + sp * 0.3f}, pal().raised, sp * 0.3f);
+    }
+    const ImU32 fill = live ? pal().go : hr.verdict == Hold::Good ? pal().inTune : pal().octave;
+    sc.dl->AddRectFilled(t0, {t0.x + tw * (float)std::min(hr.ratio, 1.25), t1.y}, fill, h / 2);
+    sc.dl->AddRect(t0, t1, alpha(ink, 0.35f), h / 2, ImDrawFlags_None, std::max(1.0f, sp * 0.15f));
+  }
 }
 
 void Page::drawLyrics() {
@@ -432,8 +498,8 @@ void Page::drawLyrics() {
     const Event& e = s.events[sl.ev];
     if (e.kind != Kind::Note || e.lyric.empty()) continue;
     const float y = lyricTop(sl.sys), x0 = sl.cx + lyricW(e) / 2;
-    if (sl.ev == sung) sc.dl->AddRectFilled({sl.cx - lyricW(e) / 2 - sp * 0.4f, y - sp * 0.1f}, {x0 + sp * 0.4f, y + lyS * 1.1f}, IM_COL32(60, 200, 90, 120), sp * 0.3f);
-    sc.text(e.lyric, sl.cx, y, lyS, sl.ev == sung ? IM_COL32(0, 100, 30, 255) : ink);
+    if (sl.ev == sung) sc.dl->AddRectFilled({sl.cx - lyricW(e) / 2 - sp * 0.4f, y - sp * 0.1f}, {x0 + sp * 0.4f, y + lyS * 1.1f}, alpha(pal().go, 0.5f), sp * 0.3f);
+    sc.text(e.lyric, sl.cx, y, lyS, ink);
     if (e.lyricHyphen) {  // centred between this syllable and the next one, or after it at the end of the line
       int nk = k + 1;
       while (nk < (int)slots.size() && slots[nk].sys == sl.sys && s.events[slots[nk].ev].lyric.empty()) nk++;
@@ -465,10 +531,10 @@ bool Page::drawPitchTrack() {
     auto stripTop = [&](int sys) { return sysY[sys + 1] - stripH; };
     for (int sys = 0; sys < (int)lines.size(); sys++) {
       if (lines[sys].first == lines[sys].second) continue;
-      const Slot& last = slots[lines[sys].second - 1];
-      ImVec2 p0{origin.x + margin, stripTop(sys)}, p1{last.x + last.w, sysY[sys + 1] - sp};
-      sc.dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, 12), 2);
-      stripHovered |= ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p0, p1);
+      const Slot& end = slots[lines[sys].second - 1];
+      ImVec2 p0{origin.x + margin, stripTop(sys)}, p1{end.x + end.w, sysY[sys + 1] - sp};
+      sc.dl->AddRectFilled(p0, p1, alpha(ink, 0.05f), 2);
+      stripHovered |= shown(sys) && over(p0, p1);
     }
     size_t k = 0;  // slot of the event under the current point
     float px = 0, py = 0, pconf = 0;
@@ -484,7 +550,7 @@ bool Page::drawPitchTrack() {
       const Slot& end = slots[lines[sl.sys].second - 1];
       float xb = j < slots.size() && slots[j].sys == sl.sys ? slots[j].cx : end.x + end.w;
       float x = sl.cx + (float)((tick - at[sl.ev]) / std::max(1, at[sl.ev + 1] - at[sl.ev])) * (xb - sl.cx);
-      if (psys == sl.sys) sc.line(px, py, x, py, sp * 0.35f, IM_COL32(40, 110, 200, pconf >= 0.35f ? 255 : 60));  // faint: unclear
+      if (psys == sl.sys) sc.line(px, py, x, py, sp * 0.35f, alpha(pal().goSoft, pconf >= 0.35f ? 1 : 0.25f));  // faint: unclear
       psys = p.midi ? sl.sys : -1;
       px = x;
       py = stripTop(sl.sys) + (stripH - sp) * (1 - (float)(p.midi - lo) / (hi - lo));
@@ -511,7 +577,7 @@ void Page::drawBeams() {
         else if (prevToo) continue;
         else xb = i + 1 < g.size() ? xa + sp * 1.1f : xa - sp * 1.1f;  // stub
         ImVec2 p0{std::min(xa, xb), std::min(y, y + dir * th)}, p1{std::max(xa, xb), std::max(y, y + dir * th)};
-        sc.dl->AddRectFilled(p0, p1, sl.ev == a.sel ? IM_COL32(30, 90, 220, 255) : ink);
+        sc.dl->AddRectFilled(p0, p1, ink);
       }
     }
   }
@@ -547,22 +613,150 @@ void Page::noteTooltip(int hovered) {
   ImGui::EndTooltip();
 }
 
+// A tip in the mockup's style: a bold title over a short wrapped text.
+static void tip(const std::string& title, const std::string& text) {
+  ImGui::BeginTooltip();
+  ImGui::PushFont(font(Black), 15);
+  ImGui::TextUnformatted(title.c_str());
+  ImGui::PopFont();
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 260);
+  ImGui::TextWrapped("%s", text.c_str());
+  ImGui::PopTextWrapPos();
+  ImGui::EndTooltip();
+}
+
+void Page::markTooltip() {
+  // the mark's name and the first sentence of its description (the catalog's text, already translated)
+  const bool lift = hoverMark == "breath" && !std::count(inst.techniques.begin(), inst.techniques.end(), hoverMark);
+  auto it = std::find_if(a.techs.begin(), a.techs.end(), [&](auto& x) { return x.id == hoverMark; });
+  std::string name = it != a.techs.end() ? it->name : hoverMark, text = it != a.techs.end() ? it->description : "";
+  if (lift) name = tr("Phrase end (lift)"), text = tr("End of a phrase: lift off for a moment after this note before going on.");
+  if (size_t dot = text.find(". "); dot != std::string::npos) text.resize(dot + 1);
+  tip(name, text);
+}
+
+void Page::holdTooltip() {
+  // "Good length / Held 1 of 1½ beats"; while it is being held, how far it has got
+  const HoldResult& h = *a.holds[hoverHold];
+  const double want = h.beats / h.ratio;
+  const std::string of = trf(want <= 1 ? "%s beat" : "%s beats", beatCount(want).c_str());
+  if (a.listen && a.mode == App::Wait && hoverHold == a.cursor)
+    tip(tr("Holding now"), trf("Keep it going: %s of %s so far.", beatCount(h.beats).c_str(), of.c_str()));
+  else
+    tip(tr(h.verdict == Hold::Good ? "Good length" : h.verdict == Hold::Short ? "A bit short" : "A bit long"),
+        trf("Held %s of %s.", beatCount(h.beats).c_str(), of.c_str()));
+}
+
+static std::string clockText(double seconds) {
+  const int t = (int)std::lround(std::max(0.0, seconds));
+  char b[16];
+  snprintf(b, sizeof b, "%d:%02d", t / 60, t % 60);
+  return b;
+}
+
+// The card's header row: "Bar X of N", the cursor's place in the song, elapsed / total time at the current tempo, and
+// how much of the sheet to show (a.sheetView). On a narrow card the switch goes on a row of its own.
+static void scoreHeader(App& a, const Song& s, float w) {
+  const std::vector<Pos> pos = positions(s);
+  const std::vector<int> order = playOrder(s);
+  int at = a.cursor >= 0 ? a.cursor : a.sel, bars = 1;
+  for (size_t i = 0; i < s.events.size(); i++) if (s.events[i].kind != Kind::Bar) bars = std::max(bars, pos[i].bar);
+  if (at < 0 || at >= (int)s.events.size()) at = order.empty() ? -1 : order[0];
+  const double secPerTick = 60.0 / std::max(1.0f, a.bpm) * 4 / WHOLE;  // bpm counts quarter notes
+  double total = 0, elapsed = 0;
+  int k = a.listen && a.mode == App::Wait ? a.waitK : -1;  // the cursor's place in the play order
+  for (int i = 0; i < (int)order.size(); i++) {
+    if (k < 0 && order[i] == at) k = i;
+    if (i == k) elapsed = total;
+    total += s.events[order[i]].len * secPerTick;
+  }
+  if (k >= (int)order.size()) elapsed = total;  // wait for me, finished
+  if (a.audio.playing()) elapsed = a.audio.playTime() - a.audio.performance().countIn;
+  elapsed = std::clamp(elapsed, 0.0, total);
+
+  ImFont* f = font(ExtraBold);
+  const float fs = 14, h = 44;
+  const std::string barText = trf("Bar %d of %d", at < 0 ? 1 : std::max(1, pos[at].bar), bars);
+  const std::string timeText = clockText(elapsed) + " / " + clockText(total);
+  const float bw = f->CalcTextSizeA(fs, FLT_MAX, 0, barText.c_str()).x, tw = f->CalcTextSizeA(fs, FLT_MAX, 0, timeText.c_str()).x;
+  ImGuiStorage* st = ImGui::GetStateStorage();
+  const ImGuiID segKey = ImGui::GetID("sheet view width");
+  const float segW = st->GetFloat(segKey, 300);  // the switch's width last frame
+  const bool wrap = w - bw - tw - segW - 40 < 60;
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const float cy = o.y + h / 2, right = wrap ? o.x + w : o.x + w - segW - 16;
+  dl->AddText(f, fs, {o.x, cy - fs * 0.6f}, pal().muted, barText.c_str());
+  dl->AddText(f, fs, {right - tw, cy - fs * 0.6f}, pal().muted, timeText.c_str());
+  const float x0 = o.x + bw + 12, x1 = right - tw - 12;
+  if (x1 > x0) {
+    dl->AddRectFilled({x0, cy - 3}, {x1, cy + 3}, pal().raised, 3);
+    if (total > 0 && elapsed > 0) dl->AddRectFilled({x0, cy - 3}, {x0 + (x1 - x0) * float(elapsed / total), cy + 3}, pal().go, 3);
+  }
+  const ImVec2 so = wrap ? ImVec2(o.x, o.y + h + 4) : ImVec2(o.x + w - segW, o.y);
+  ImGui::SetCursorScreenPos(so);
+  segmented("sheet view", a.sheetView, {tr("1 line"), tr("3 lines"), tr("Whole song")});
+  st->SetFloat(segKey, ImGui::GetItemRectMax().x + 4 - so.x);  // the last item is the last option; 4: the padding after it
+  ImGui::SetCursorScreenPos({o.x, o.y + (wrap ? 2 * h + 4 : h) + 8});
+}
+
+// The score on a paper card (both themes): the header row, then one line, three lines or the whole song. Fills the
+// width it is given; the whole song also fills the height and scrolls inside the card (the cursor's line kept in view),
+// the other views are as tall as their lines. Everything on the paper uses the light palette (onPaper()).
 void drawScore(App& a, Song& s) {
   if (!gMusic) { ImGui::TextColored({1, 0.4f, 0.4f, 1}, "%s", tr("Music font missing (Bravura.otf). Re-run cmake to download it.")); return; }
+  const ImU32 shadow = pal().cardShadow;
+  onPaper(true);
+  const float padX = 12, padTop = 14, padBottom = 12, drop = 6;
+  const ImVec2 o = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
+  const float innerW = avail.x - 2 * padX;
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->ChannelsSplit(2);  // the paper (channel 0) goes under what is drawn on it, once its height is known
+  dl->ChannelsSetCurrent(1);
+  ImGui::SetCursorScreenPos({o.x + padX, o.y + padTop});
+  scoreHeader(a, s, innerW);
+  const bool whole = a.sheetView == 2;
+  ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, alpha(pal().ink, 0.2f));  // a light scrollbar on the paper
+  ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, alpha(pal().ink, 0.35f));
+  ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, alpha(pal().ink, 0.5f));
+  if (whole) ImGui::BeginChild("sheet", {innerW, std::max(160.0f, o.y + avail.y - drop - padBottom - ImGui::GetCursorScreenPos().y)});
+
   Page p{a, s};
+  p.width = std::min(p.width, innerW);
   p.breakLines();
   p.measureSystems();
+  p.pickSystems();
   p.placeNotes();
   p.groupBeams();
+  if (!whole) ImGui::PushClipRect({o.x, p.sysY[p.first]}, {o.x + avail.x, p.sysY[p.last]}, true);  // the other lines
   const int hovered = p.drawPaper();
   p.drawStaves();
   p.drawEvents();
+  p.drawHolds();
   p.drawLyrics();
   const bool stripHovered = p.drawPitchTrack();
   p.drawBeams();
-
+  if (!whole) ImGui::PopClipRect();
   ImGui::Dummy({p.width, p.totalH});
-  if (!s.words.empty()) ImGui::TextWrapped("%s", s.words.c_str());  // ABC W: lines, printed after the tune
+  if (whole && !s.words.empty()) {  // ABC W: lines, printed after the tune
+    ImGui::PushStyleColor(ImGuiCol_Text, pal().ink);
+    ImGui::TextWrapped("%s", s.words.c_str());
+    ImGui::PopStyleColor();
+  }
+  if (whole) ImGui::EndChild();
+  ImGui::PopStyleColor(3);
+
+  const ImVec2 b{o.x + avail.x, ImGui::GetItemRectMax().y + padBottom};
+  dl->ChannelsSetCurrent(0);
+  dl->AddRectFilled({o.x, o.y + drop}, {b.x, b.y + drop}, shadow, ui::radiusCard);
+  dl->AddRectFilled(o, b, pal().paper, ui::radiusCard);
+  dl->ChannelsMerge();
+  ImGui::SetCursorScreenPos(o);
+  ImGui::Dummy({avail.x, b.y + drop - o.y});
+  onPaper(false);
+
   if (stripHovered) ImGui::SetTooltip("%s", tr("Pitch heard in the recording (faint where it is unclear)"));
-  if (hovered >= 0) p.noteTooltip(hovered);
+  if (!p.hoverMark.empty()) p.markTooltip();
+  else if (p.hoverHold >= 0) p.holdTooltip();
+  else if (hovered >= 0) p.noteTooltip(hovered);
 }
