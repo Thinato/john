@@ -103,6 +103,7 @@ struct App {
   int sel = -1;
   Settings set = loadSettings();  // edited in place (Settings window, sidebar, transport); saved when it changes
   Settings saved = set;
+  Progress progress = loadProgress();  // scores, practice days, recent songs (progress.cpp); saved when a run is recorded or a song opened
   Screen page = Screen::Home;       // the page the rail shows
   bool english = true;          // the viewer's language is English (set by main() when the language changes)
   bool follow = true;
@@ -138,6 +139,11 @@ struct App {
   bool listen = false;
   int mode = Wait;
   std::vector<Grade> grades;    // per event
+  std::vector<std::optional<HoldResult>> holds;  // per event: wait-for-me hold length (holdLength()); the score draws it under the note
+  std::vector<int> heardMidi;   // per event: the written MIDI played instead (Octave/Miss), 0 = not known; for summarize()
+  int sheetView = 2;            // the score shows 0 = one line (follows the cursor), 1 = three lines, 2 = the whole song
+  std::optional<RunSummary> review;  // the end-of-run review shown over Practice; nullopt = none
+  std::vector<std::string> reviewTips;  // coachTips() for `review`
   std::vector<int> order;       // playOrder of the song
   int cursor = -1, cursorSys = -1;
   int playFrom = 0;             // order index playback started at

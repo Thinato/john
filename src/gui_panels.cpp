@@ -24,6 +24,7 @@ fs::path songPath(const std::string& id) { return dataDir() / "songs" / (id + ".
 void practice(App& a, const std::string& id) {
   if (id != a.current || !a.song) { a.sel = -1; open(a, id); }
   a.page = Screen::Practice;
+  if (a.song) { songOpened(a.progress, id); saveProgress(a.progress); }  // Home's recent songs
 }
 
 void open(App& a, const std::string& id) {
