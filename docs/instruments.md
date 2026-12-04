@@ -52,7 +52,7 @@ Singers pick a voice as their instrument:
 
 Tenor and bass music is written an octave above how it sounds, on the treble staff, as in choir books.
 
-**Find my range.** With a voice picked, Settings → My instrument shows *Find my range*.
+**Find my range.** With a voice picked, Settings → My instruments shows (on the voice's card) *Find my range*.
 
 1. Sing your lowest comfortable note for about three seconds.
 2. Then sing your highest.
@@ -87,7 +87,7 @@ John's own instruments are in `instruments/`.
 
 Your own instruments go in `~/Documents/John/instruments/<id>.json`. Two ways to make one:
 
-- In Settings → Custom instruments: name, lowest and highest note, key, then *Chromatic* or *Diatonic* to fill the notes. Click a note to make it easy, hard or impossible. Then pick the techniques and the sound.
+- In Settings → My instruments → Add instrument → Create your own: name, lowest and highest note, key, then *Chromatic* or *Diatonic* to fill the notes. Click a note to make it easy, hard or impossible. Then pick the techniques and the sound.
 - Ask the agent, for example "I play a C flute, low D to high A". It uses `define_instrument`, `list_instruments` and `delete_instrument`.
 
 Custom instruments show up in My instrument, Written for and Import song.

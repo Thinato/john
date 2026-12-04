@@ -92,6 +92,8 @@ struct App {
   bool editingNew = false;
   char editName[64] = "";
   std::string editError;
+  int settingsSection = 0;           // Settings page: the chosen section (0 My instruments .. 5 Your songs)
+  bool addingInstrument = false;     // Settings > My instruments: the Add instrument picker is open
   int deleteSongs = 0;               // songs written for the instrument the delete popup asks about
   std::map<std::string, Meta> meta;  // song list info, re-read only when a file changes or my instrument does
   std::string playFor;               // my instrument (Settings) that meta's playability was computed for
