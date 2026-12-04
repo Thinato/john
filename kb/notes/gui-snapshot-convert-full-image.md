@@ -20,6 +20,7 @@ Checking a GUI change visually (no screenshots of the user's screen are allowed)
 | `JOHN_SNAPSHOT_CURSOR=<event>` | the play-along cursor and the lyric highlight on that event |
 | `JOHN_SNAPSHOT_MIC=<Hz,...>` | with `range-test`: the low and high take's pitch (`sungNote()`). Otherwise the Practice page, play-along with the mic "on": the k-th Hz grades the k-th note played (`judgeNote()`, 0 = silence), the last is the "hearing" readout. The real mic is never opened. |
 | `JOHN_SNAPSHOT_LEVEL=<rms>[,<peak>]` | the mic "on" with the level meter at this level (RMS, the gate's unit; default gate 0.01) and peak tick (#110). The level and `JOHN_SNAPSHOT_MIC`'s last pitch are fed to `MicHints` as if held 5 s, so the hint is the core's: a pitch just under the gate (within 6 dB) gives *too quiet* (the gate hides the note), over the gate with a pitch shows it heard, without one gives *no note*, anything else "listening...". |
+| `JOHN_SNAPSHOT_SECTION=<word>` | the Settings page's section: `instruments` (the default), `sheet`, `sound`, `mic`, `language`, `songs`. With `JOHN_SNAPSHOT_LEVEL` add `JOHN_SNAPSHOT_PAGE=settings` (LEVEL picks Practice). `JOHN_SNAPSHOT_OPEN=add-instrument` opens the Add instrument picker. For several instruments put `"instruments": [...]` in `JOHN_HOME/settings.json` |
 | `JOHN_SNAPSHOT_WIDTH=<px>` | the window's width instead of 1400 (at least 400): check that rows wrap in a narrow window |
 | `JOHN_SNAPSHOT_FRAMES=<n>` | write frame n instead of 5 (worker threads, auto-resizing windows) |
 
