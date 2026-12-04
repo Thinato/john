@@ -95,6 +95,7 @@ static Snap snapSetup(App& a) {
     if (w == "settings") a.page = Screen::Settings;
     else if (w == "range-test") a.showRange = true, a.rangeFrom = myInstrument(a.set), a.page = Screen::Settings;
     else if (w == "import") a.page = Screen::Import;
+    else if (w == "instruments") a.switcherOpen = true, a.page = Screen::Songs;  // the Playing on popup
 #ifndef __EMSCRIPTEN__
     else if (w == "import-audio") openImport(a);
 #endif
