@@ -13,11 +13,12 @@ Checking a GUI change visually (no screenshots of the user's screen are allowed)
 
 | Variable | Effect |
 |---|---|
-| `JOHN_SNAPSHOT_SONG=<id>` | open this song (and stop following the newest one) |
-| `JOHN_SNAPSHOT_OPEN=a,b` | open windows: `settings`, `instrument-editor:<id>` (as Settings' Edit), `range-test` (for my instrument), `import` (Import song), `import-audio` |
+| `JOHN_SNAPSHOT_PAGE=<page>` | show this page of the rail: `home` (the default), `songs`, `practice`, `lessons`, `import`, `settings`; wins over the pages the other variables pick |
+| `JOHN_SNAPSHOT_SONG=<id>` | open this song (and stop following the newest one) on the Practice page |
+| `JOHN_SNAPSHOT_OPEN=a,b` | open: `settings`, `import` (Import song) and `import-audio` open their page (they were windows before #24); `instrument-editor:<id>` (as Settings' Edit) and `range-test` (for my instrument) open their window over the Settings page |
 | `JOHN_SNAPSHOT_HOVER=<event>` | moves the fake mouse onto that note: highlight and tooltip as if hovered |
 | `JOHN_SNAPSHOT_CURSOR=<event>` | the play-along cursor and the lyric highlight on that event |
-| `JOHN_SNAPSHOT_MIC=<Hz,...>` | with `range-test`: the low and high take's pitch (`sungNote()`). Otherwise play-along with the mic "on": the k-th Hz grades the k-th note played (`judgeNote()`, 0 = silence), the last is the "hearing" readout. The real mic is never opened. |
+| `JOHN_SNAPSHOT_MIC=<Hz,...>` | with `range-test`: the low and high take's pitch (`sungNote()`). Otherwise the Practice page, play-along with the mic "on": the k-th Hz grades the k-th note played (`judgeNote()`, 0 = silence), the last is the "hearing" readout. The real mic is never opened. |
 | `JOHN_SNAPSHOT_LEVEL=<rms>[,<peak>]` | the mic "on" with the level meter at this level (RMS, the gate's unit; default gate 0.01) and peak tick (#110). The level and `JOHN_SNAPSHOT_MIC`'s last pitch are fed to `MicHints` as if held 5 s, so the hint is the core's: a pitch just under the gate (within 6 dB) gives *too quiet* (the gate hides the note), over the gate with a pitch shows it heard, without one gives *no note*, anything else "listening...". |
 | `JOHN_SNAPSHOT_WIDTH=<px>` | the window's width instead of 1400 (at least 400): check that rows wrap in a narrow window |
 | `JOHN_SNAPSHOT_FRAMES=<n>` | write frame n instead of 5 (worker threads, auto-resizing windows) |
@@ -28,7 +29,7 @@ Event indexes are positions in the song's `events` array (`get_song`, or the JSO
 Snapshot mode can't click, so PRs #95, #96 and #98 patched the code to open windows, hover or fake the mic. The real mouse used to leak in: the hover highlight and tooltip followed wherever the cursor was, so two runs differed (#101). In snapshot mode the GLFW backend's input callbacks are not installed and every frame overrides the polled cursor (`io.AddMousePosEvent`), so the same command gives a byte-identical `.tga` (same data folder path: it is printed in the image) and no variable means the same image as before.
 
 ## How to apply
-- Settings: `snap.sh s.png JOHN_SNAPSHOT_OPEN=settings`. Import song / audio: `OPEN=import` / `OPEN=import-audio`.
+- A page: `snap.sh s.png JOHN_SNAPSHOT_PAGE=settings` (or `OPEN=settings`). Import song / audio: `PAGE=import` (desktop shows both). Light theme: `{"light": true}` in `JOHN_HOME/settings.json`. Check pages at 1440 and 1024 px (`JOHN_SNAPSHOT_WIDTH`).
 - Instrument editor: put a profile in `<home>/instruments/<id>.json` (instrument-profile-files), then `JOHN_HOME=<home> JOHN_SNAPSHOT_OPEN=settings,instrument-editor:<id>`.
 - Find my range: a home whose `settings.json` is `{"instrument":"voice-alto"}`, then `JOHN_HOME=<home> JOHN_SNAPSHOT_OPEN=range-test JOHN_SNAPSHOT_MIC=174.6,698.5` (F3, F5). States reached only by Sing or Save (listening, errors) still need a local patch.
 - Tooltip: `JOHN_SNAPSHOT_SONG=the-silver-spear JOHN_SNAPSHOT_HOVER=6`. Lyric highlight: `JOHN_SNAPSHOT_SONG=down-by-the-sally-gardens JOHN_SNAPSHOT_CURSOR=11`.

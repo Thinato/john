@@ -10,7 +10,7 @@ The song's instrument says what the sheet was written for. Pick it with the *Wri
 
 Everything about playing follows **your** instrument (Settings → My instrument):
 
-- the fingering charts. For a whistle, they are in your whistle's key. Untick *Instrument hints* in the sidebar to hide them. Fingering charts exist only for the whistle.
+- the fingering charts. For a whistle, they are in your whistle's key. Turn off *Instrument hints* on the Practice page to hide them. Fingering charts exist only for the whistle.
 - the red marks on notes out of range;
 - the playback voice and octave;
 - the mic, which expects the octave your instrument sounds in. A whistle playing a fiddle tune sounds an octave above the written notes, and that counts as right.

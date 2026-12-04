@@ -2,9 +2,20 @@
 
 How songs get into John, where they are kept, and the lessons that come with it.
 
+## Finding your way
+
+The rail on the left switches between John's pages:
+
+- **Home**: continue the song you have open, and the first lessons.
+- **Songs**: the song list. Click a song to see its details (folder, instrument, key), double-click it or press *Practice* to play it.
+- **Practice**: the sheet, with Play, the mic, the sheet options (hints, zoom), the selected note's techniques and the legend.
+- **Lessons**: the lessons that come with John, in order.
+- **Import**: Import song, and on the desktop Import audio.
+- **Settings**: at the bottom of the rail.
+
 ## Import song
 
-**Import song** is a button in the sidebar, on the web and on the desktop. No agent needed.
+**Import song** is on the **Import** page, on the web and on the desktop. No agent needed.
 
 - Paste ABC notation (from thesession.org, abcnotation.com, ...) and press *Import*.
 - Or open a file:
@@ -12,15 +23,15 @@ How songs get into John, where they are kept, and the lessons that come with it.
   - a MusicXML score: `.musicxml`, `.xml` or zipped `.mxl`, as MuseScore, Finale, Sibelius and flat.io export it.
 - On the web, use *Open a file...*. On the desktop, type the file's path or drop it on the window.
 
-Pick the instrument the sheet is for at the top of the window, with the whistle or harmonica key. It starts on the Settings instrument and is remembered until you close John.
+Pick the instrument the sheet is for at the top, with the whistle or harmonica key. It starts on the Settings instrument and is remembered until you close John.
 
 What you get:
 
 - Every ABC tune (`X:`) becomes a song in *Unsorted* for that instrument.
-- If many notes fall outside the instrument's range, the window suggests *Play in key* (see [Instruments](instruments.md#play-a-song-in-another-key)).
+- If many notes fall outside the instrument's range, John suggests *Play in key* (see [Instruments](instruments.md#play-a-song-in-another-key)).
 - A MusicXML score becomes one song, from its first part and voice. Chords are reduced to the top note.
 - Lyrics are shown under the notes: ABC `w:` and MusicXML `<lyric>`, first verse.
-- Warnings are listed in the window, and the first song opens.
+- Warnings are listed under the box, and the first song opens: *Practice* takes you to it.
 
 The ABC reader understands thesession.org tune bodies, grace notes as cuts and taps, `!decorations!`, tuplets, voltas and `w:` lyrics.
 
