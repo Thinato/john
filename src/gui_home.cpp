@@ -134,11 +134,15 @@ static void pathCard(App& a, float w, const LessonInfo* next, int n) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImVec2 o = ImGui::GetCursorScreenPos(), start = ImGui::GetCursorPos();
   const float inner = ImGui::GetContentRegionAvail().x;
-  ImGui::Dummy({56, 56});
+  const bool go = ImGui::InvisibleButton("##next-lesson", {56, 56}, ImGuiButtonFlags_EnableNav);  // the disc starts it too
+  const bool hot = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
+  if (hot) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand), ImGui::SetTooltip("%s", tr(started ? "Practise again" : "Start lesson"));
+  const float press = down ? 3 : 0;  // the 3D press, like primaryButton
   dl->AddCircleFilled(o + ImVec2(28, 33), 28, p.goShadow);
-  dl->AddCircleFilled(o + ImVec2(28, 28), 28, p.go);
-  dl->AddCircle(o + ImVec2(28, 28), 25, p.goSoft, 0, 3);
-  drawIcon(dl, "play", o + ImVec2(28, 28), 24, p.goInk);
+  dl->AddCircleFilled(o + ImVec2(28, 28 + press), 28, hot ? mix(p.go, p.text, 0.12f) : p.go);
+  dl->AddCircle(o + ImVec2(28, 28 + press), 25, p.goSoft, 0, 3);
+  drawIcon(dl, "play", o + ImVec2(28, 28 + press), 24, p.goInk);
+  if (go) practice(a, next->id);
   ImGui::SameLine(0, 16);
   ImGui::BeginGroup();
   ImGui::PushStyleColor(ImGuiCol_Text, p.muted);

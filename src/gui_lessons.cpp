@@ -52,10 +52,6 @@ void drawStars(ImDrawList* dl, ImVec2 c, float size, int got, int of) {
   }
 }
 
-static ImU32 blend(ImU32 a, ImU32 b, float t) {
-  ImVec4 x = ImGui::ColorConvertU32ToFloat4(a), y = ImGui::ColorConvertU32ToFloat4(b);
-  return ImGui::ColorConvertFloat4ToU32(x + (y - x) * t);
-}
 
 static void text(ImDrawList* dl, Weight w, float size, ImVec2 at, ImU32 c, const std::string& s, float wrap = 0) {
   dl->AddText(font(w), size, at, c, s.c_str(), nullptr, wrap);
@@ -108,8 +104,10 @@ static void node(App& a, const LessonInfo& l, int n, bool next, bool picked, std
   const ImVec2 c = {cx, o.y + 22 + 6 + DISC / 2};
   ImGui::SetCursorScreenPos(o);
   ImGui::PushID(l.id.c_str());
-  if (ImGui::InvisibleButton("node", {PITCH, NODE_H}, ImGuiButtonFlags_EnableNav)) sel = l.id;
+  // The picked lesson's disc shows play and starts it; another one is picked first, so its panel can be read
+  if (ImGui::InvisibleButton("node", {PITCH, NODE_H}, ImGuiButtonFlags_EnableNav)) picked ? practice(a, l.id) : void(sel = l.id);
   const bool hot = ImGui::IsItemHovered();
+  if (hot) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand), ImGui::SetTooltip("%s", tr(picked ? "Start lesson" : "Show this lesson"));
   ImGui::PopID();
   if (next) {  // "UP NEXT" tag
     const std::string t = tr("UP NEXT");
@@ -119,13 +117,14 @@ static void node(App& a, const LessonInfo& l, int n, bool next, bool picked, std
   }
   const bool lit = done || next;
   dl->AddCircleFilled(c + ImVec2(0, 5), DISC / 2, lit ? p.goShadow : p.raisedShadow);
-  dl->AddCircleFilled(c, DISC / 2, lit ? p.go : hot ? blend(p.raised, p.text, 0.1f) : p.raised);
+  dl->AddCircleFilled(c, DISC / 2, lit ? p.go : hot ? mix(p.raised, p.text, 0.1f) : p.raised);
   if (next && !done) dl->AddCircle(c, DISC / 2 - 3, p.goSoft, 0, 3);
-  if (lit) drawIcon(dl, done ? "check" : "play", c, 28, p.goInk);
-  else {
+  if (picked) drawIcon(dl, "play", c, 28, lit ? p.goInk : p.text);
+  else if (done) drawIcon(dl, "check", c, 28, p.goInk);
+  else {  // up next but not picked: its number, on green
     const std::string num = std::to_string(n);
     const ImVec2 ts = font(Black)->CalcTextSizeA(22, FLT_MAX, 0, num.c_str());
-    text(dl, Black, 22, c - ts / 2, p.muted, num);
+    text(dl, Black, 22, c - ts / 2, lit ? p.goInk : p.muted, num);
   }
   if (picked) dl->AddCircle(c, DISC / 2 + 6, p.text, 0, 3);
   const std::string name = lessonName(l.title);
@@ -270,7 +269,7 @@ static void lessonPanel(App& a, const LessonInfo& l, int n, int unitN, bool next
     ImGui::Dummy({gw, 58});
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const bool got = stars > g;
-    dl->AddRectFilled(o, o + ImVec2(gw, 58), got ? blend(p.panel, p.gold, 0.22f) : p.raised, 12);
+    dl->AddRectFilled(o, o + ImVec2(gw, 58), got ? mix(p.panel, p.gold, 0.22f) : p.raised, 12);
     drawStars(dl, {o.x + gw / 2, o.y + 16}, 14, got ? g + 1 : 0, g + 1);
     const std::string pct = std::to_string(GOAL[g]) + "%";
     const ImVec2 ts = font(Black)->CalcTextSizeA(15, FLT_MAX, 0, pct.c_str());

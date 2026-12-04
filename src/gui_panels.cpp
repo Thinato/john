@@ -182,6 +182,13 @@ static ImU32 levelColor(const std::string& folder) {
 }
 static const char* folderName(const std::string& f) { return f.empty() ? tr("Unsorted") : tr(f.c_str()); }
 
+// The row's last-played column: nothing for a song never played (its ring already says New)
+static std::string playedWhen(const SongProgress& sp, int now) {
+  if (sp.lastPlayed.empty()) return "";
+  const int d = now - dayNumber(sp.lastPlayed);
+  return d <= 0 ? tr("Played today") : d == 1 ? tr("Played yesterday") : trf("Played %d days ago", d);
+}
+
 static std::string lastPlayed(const SongProgress& sp, int now) {
   if (sp.lastPlayed.empty()) return tr("Never");
   const int d = now - dayNumber(sp.lastPlayed);
@@ -252,9 +259,9 @@ static void songRow(App& a, const std::string& id, const std::string& mine, int 
   if (on) dl->AddRect(o + ImVec2(1, 1), {o.x + w - 1, o.y + h - 1}, p.go, ui::radius, 2.0f);
   scoreRing(dl, {o.x + pad + 22, o.y + h / 2}, sp);
   // narrow rows (#24 phase 2): no last played under 520 px, the fit badge as its icon only under 420 px
-  const std::string last = lastPlayed(sp, now), fit = fitShort(m.play);
+  const std::string last = playedWhen(sp, now), fit = fitShort(m.play);
   const bool showLast = w >= 520, iconOnly = w < 420;
-  const float lastX = showLast ? o.x + w - pad - 96 : o.x + w, bx = lastX - pad - (iconOnly ? 28 : badgeWidth(fit));
+  const float lastX = showLast ? o.x + w - pad - 128 : o.x + w, bx = lastX - pad - (iconOnly ? 28 : badgeWidth(fit));
   ImFont* fx = font(ExtraBold);
   const ImVec2 ls = fx->CalcTextSizeA(13, FLT_MAX, 0, last.c_str());
   if (showLast) dl->AddText(fx, 13, {o.x + w - pad - ls.x, o.y + (h - ls.y) / 2}, p.muted, last.c_str());

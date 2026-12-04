@@ -126,5 +126,8 @@
  "Best score": "Melhor nota",
  "Sort": "Ordenar",
  "No songs match. Clear the search or pick another level.": "Nenhuma música encontrada. Limpe a busca ou escolha outro nível.",
- "written for %s": "escrita para %s"
+ "written for %s": "escrita para %s",
+ "Played today": "Tocada hoje",
+ "Played yesterday": "Tocada ontem",
+ "Played %d days ago": "Tocada há %d dias"
 }

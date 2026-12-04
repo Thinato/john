@@ -4,6 +4,7 @@
 #include <GLFW/glfw3.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
+#include <imgui_internal.h>  // InputEventsQueue: the wheel speed
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
@@ -75,6 +76,7 @@ struct Snap { int frames = 5, cursor = -1; std::vector<float> mic, level; std::o
 
 // JOHN_SNAPSHOT_PAGE's words, in Screen order
 static const char* PAGES[] = {"home", "songs", "practice", "lessons", "import", "settings"};
+static const float WHEEL = 0.6f;  // scroll speed: 3 lines per wheel step instead of ImGui's 5
 
 static Snap snapSetup(App& a) {
   auto env = [](const char* k) { const char* v = std::getenv(k); return std::string(v ? v : ""); };
@@ -262,15 +264,35 @@ int main() {
       float w = gMusic->CalcTextSizeA(100, FLT_MAX, 0, utf8(HeadBlack).c_str()).x;
       if (w > 0) gMusicScale = 29.5f / w;
     }
-    bool live = snapshot || a.audio.playing() || a.audio.micOn();  // the mic: play-along or Find my range
+    // A click or key shows its effect a frame or two later (ImGui), so after input run a few frames without waiting:
+    // idling on the 0.5 s wait right after a click made selecting a song feel laggy.
+    static int burst = 0;
+    bool live = snapshot || a.audio.playing() || a.audio.micOn() || burst > 0;  // the mic: play-along or Find my range
 #ifdef __EMSCRIPTEN__
     live = true;  // the browser paces the frames; the GLFW port has no glfwWaitEventsTimeout
 #endif
-    if (live) glfwPollEvents(); else glfwWaitEventsTimeout(0.5);  // idle cheaply, still notice agent edits
+    if (live) glfwPollEvents(), burst = std::max(0, burst - 1);
+    else {  // idle cheaply, still notice agent edits
+      const double t0 = glfwGetTime();
+      glfwWaitEventsTimeout(0.5);
+      if (glfwGetTime() - t0 < 0.45) burst = 6;  // woken by input, not the timeout
+    }
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     if (snapshot) io.AddMousePosEvent(a.snapMouse.x, a.snapMouse.y);  // overrides the polled real cursor
+    // Wheel speed: ImGui scrolls 5 lines per wheel step, too fast with our 16 px+ text. Scale the wheel events queued
+    // since the last frame (the ones left over from it are at the front and were scaled already). Desktop and web
+    // both queue wheel events here (GLFW callback, Emscripten wheel callback).
+    // ponytail: reads ImGui's internal event queue; if a new ImGui changes it, scale in the GLFW/Emscripten callbacks.
+    static int scaled = 0;
+    ImVector<ImGuiInputEvent>& events = ImGui::GetCurrentContext()->InputEventsQueue;
+    for (int i = std::min(scaled, events.Size); i < events.Size; i++)
+      if (events[i].Type == ImGuiInputEventType_MouseWheel) events[i].MouseWheel.WheelX *= WHEEL, events[i].MouseWheel.WheelY *= WHEEL;
     ImGui::NewFrame();
+    scaled = events.Size;
+    if (io.MouseDelta.x || io.MouseDelta.y || io.MouseWheel || io.MouseWheelH || ImGui::IsAnyMouseDown() ||
+        io.InputQueueCharacters.Size || ImGui::IsAnyItemActive())
+      burst = 6;  // still busy: keep the frames coming
     try { poll(a); } catch (const std::exception&) {}  // e.g. data folder briefly unavailable; retry next poll
     importPoll(a);  // may open a song and switch to Practice: before practiceUpdate() syncs the practice state to it
     practiceUpdate(a, io.DeltaTime);
