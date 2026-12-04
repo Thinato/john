@@ -100,6 +100,7 @@ static Snap snapSetup(App& a) {
     else if (w.rfind("techniques", 0) == 0)  // Practice's Techniques card, for the note techniques:<event>
       a.showTechniques = true, a.sel = w.size() > 11 ? std::atoi(w.c_str() + 11) : -1, a.page = Screen::Practice;
     else if (w == "import") a.page = Screen::Import;
+    else if (w == "instruments") a.switcherOpen = true, a.page = Screen::Songs;  // the Playing on popup
 #ifndef __EMSCRIPTEN__
     else if (w == "import-audio") openImport(a);
 #endif

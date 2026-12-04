@@ -592,9 +592,11 @@ static void header(App& a, float w) {
     if (s.folder == level) ImGui::SameLine(0, 8), tag(tr(level), p.*c, p.raised, "star");
   ImGui::EndGroup();
   const float bottom = ImGui::GetItemRectMax().y;
-  // right: (Playing on), Techniques, More
+  // right: Playing on, Techniques, More
   ImGui::SetCursorScreenPos({o.x + w - rightW, bottom - ui::touch - 3});
   ImGui::BeginGroup();
+  instrumentSwitcher(a);
+  ImGui::SameLine();
   if (secondaryButton(L("Techniques").c_str(), "pencil")) a.showTechniques = !a.showTechniques;
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The selected note's techniques and comment: click a note, then edit them in the panel on the right"));
   ImGui::SameLine();

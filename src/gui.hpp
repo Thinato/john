@@ -89,7 +89,10 @@ struct Original;  // web only
 #endif
 struct App {
   std::vector<std::string> ids;
-  struct Meta { fs::file_time_type mtime{}; std::string folder, title; Instrument in; std::string deleted; Playability play; };
+  struct Meta {
+    fs::file_time_type mtime{}; std::string folder, title; Instrument in; std::string deleted; Playability play;
+    Key key; std::string meter; int tempo = 0;  // the Songs page's rows and search
+  };
   std::vector<Instrument> catalog;   // the instruments meta was computed with: a change (editor, agent) judges every song again
   std::optional<Instrument> editing; // Settings' instrument editor (#85): the custom instrument being created or edited
   bool editingNew = false;
@@ -110,6 +113,7 @@ struct App {
   Settings saved = set;
   Progress progress = loadProgress();  // scores, practice days, recent songs (progress.cpp); saved when a run is recorded or a song opened
   Screen page = Screen::Home;       // the page the rail shows
+  bool switcherOpen = false;        // open the "Playing on" popup next frame (JOHN_SNAPSHOT_OPEN=instruments)
   bool english = true;          // the viewer's language is English (set by main() when the language changes)
   bool follow = true;
   bool busy = false;            // Import audio is transcribing on a worker thread (see importWindow)
@@ -234,6 +238,8 @@ fs::path songPath(const std::string& id);
 void open(App& a, const std::string& id);
 void poll(App& a);
 void noteDetails(App& a);  // the selected note's techniques and comment (Practice's Techniques card)
+void instrumentSwitcher(App& a);  // "Playing on <instrument>": picks Settings::instrument from Settings::instruments
+const char* instrumentIcon(const Instrument& in);  // its Lucide icon name (guitar, piano, mic-vocal, music)
 
 // gui_score.cpp
 void drawScore(App& a, Song& s);

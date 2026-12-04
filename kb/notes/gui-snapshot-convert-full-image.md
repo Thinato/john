@@ -15,7 +15,7 @@ Checking a GUI change visually (no screenshots of the user's screen are allowed)
 |---|---|
 | `JOHN_SNAPSHOT_PAGE=<page>` | show this page of the rail: `home` (the default), `songs`, `practice`, `lessons`, `import`, `settings`; wins over the pages the other variables pick |
 | `JOHN_SNAPSHOT_SONG=<id>` | open this song (and stop following the newest one) on the Practice page |
-| `JOHN_SNAPSHOT_OPEN=a,b` | open: `settings`, `import` (Import song) and `import-audio` open their page (they were windows before #24); `instrument-editor:<id>` (as Settings' Edit) and `range-test` (for my instrument) open their window over the Settings page; `techniques[:<event>]` shows Practice's Techniques card (noteDetails), with that note selected |
+| `JOHN_SNAPSHOT_OPEN=a,b` | open: `settings`, `import` (Import song) and `import-audio` open their page (they were windows before #24); `instrument-editor:<id>` (as Settings' Edit) and `range-test` (for my instrument) open their window over the Settings page; `techniques[:<event>]` shows Practice's Techniques card (noteDetails), with that note selected; `instruments` opens the Songs page's *Playing on* popup (my instruments from `settings.json`) |
 | `JOHN_SNAPSHOT_IMPORT=<abc\|file\|photo\|audio>[:<path>]` | the Import page on that source card (#24); the path is an ABC file read into the paste box (`abc`), or the file path field (`file`, `audio`) |
 | `JOHN_SNAPSHOT_HOVER=<event>` | moves the fake mouse onto that note: highlight and tooltip as if hovered |
 | `JOHN_SNAPSHOT_CURSOR=<event>` | the play-along cursor and the lyric highlight on that event |

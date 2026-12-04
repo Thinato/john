@@ -138,14 +138,14 @@ void loadFonts() {
 // ---------------- icons: Lucide's code points at the version CMakeLists.txt pins (font/info.json) ----------------
 static const std::pair<const char*, unsigned> ICONS[] = {
   {"house", 0xe0f5}, {"book", 0xe05e}, {"mic", 0xe118}, {"graduation-cap", 0xe234}, {"upload", 0xe19e},
-  {"guitar", 0xe55f}, {"piano", 0xe561}, {"mic-vocal", 0xe349},  // instruments, as the Songs part adds them
+  {"guitar", 0xe55f}, {"piano", 0xe561}, {"mic-vocal", 0xe349},  // instruments (instrumentIcon())
   {"sliders-horizontal", 0xe29a}, {"music", 0xe122}, {"play", 0xe13c}, {"square", 0xe167}, {"pause", 0xe12e},
   {"flame", 0xe0d2}, {"search", 0xe151}, {"check", 0xe06c}, {"x", 0xe1b2}, {"chevron-right", 0xe06f},
   {"chevron-down", 0xe06d}, {"star", 0xe176}, {"plus", 0xe13d}, {"pencil", 0xe1f9}, {"trash-2", 0xe18e},
   {"lock", 0xe10b}, {"sparkles", 0xe412}, {"file-up", 0xe32a}, {"clock", 0xe087}, {"file-music", 0xe55e}, {"folder", 0xe0d7}, {"image", 0xe0f6}, {"audio-lines", 0xe55a}, {"languages", 0xe0fe},
   {"volume-2", 0xe1ab}, {"sun", 0xe178}, {"moon", 0xe11e}, {"metronome", 0xe6bc}, {"info", 0xe0f9},
   {"triangle-alert", 0xe193}, {"rotate-ccw", 0xe148}, {"headphones", 0xe0f1}, {"list-music", 0xe2e0},
-  {"ellipsis", 0xe0b6}, {"guitar", 0xe55f}, {"piano", 0xe561}, {"mic-vocal", 0xe349}, {"arrow-up-right", 0xe04d},
+  {"ellipsis", 0xe0b6}, {"arrow-up-right", 0xe04d},
   {"skip-back", 0xe15f}, {"mic-off", 0xe119},
 };
 
