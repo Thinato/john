@@ -1,0 +1,10 @@
+[
+ {"title": "First sounds", "blurb": "Steady air and your first high notes.",
+  "lessons": ["lesson-1-breath-and-tongue", "lesson-2-first-high-notes"]},
+ {"title": "The high octave", "blurb": "Every high note, the break, and a real tune up there.",
+  "lessons": ["lesson-3-high-f-e-d", "lesson-4-across-the-break", "lesson-5-ode-to-joy"]},
+ {"title": "Ornaments and expression", "blurb": "Cuts, slides and vibrato.",
+  "lessons": ["lesson-6-cuts", "lesson-7-amazing-grace"]},
+ {"title": "Bring it together", "blurb": "One air that uses everything.",
+  "lessons": ["lesson-8-johns-air"]}
+]
