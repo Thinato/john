@@ -110,5 +110,6 @@
  "Bar %d: %s in tune": "Compasso %d: %s afinado",
  "Try again": "Tentar de novo",
  "Practise bar %d": "Praticar o compasso %d",
- "Back to songs": "Voltar às músicas"
+ "Back to songs": "Voltar às músicas",
+ "Partial run: not counted for your best": "Rodada parcial: não conta para o seu recorde"
 }

@@ -28,6 +28,12 @@ std::string beatCount(double beats) {
   return (q >= 4 || q == 0 ? std::to_string(q / 4) : "") + FRACTION[q % 4];
 }
 
+bool HoldTimer::frame(bool right, double dt) {
+  if (right) { seconds += off + dt, off = 0; return true; }  // a short gap was part of the hold
+  off += dt;
+  return off < HOLD_RELEASE - 1e-9;
+}
+
 double noteBeats(const Song& s, const std::vector<int>& order, int k) {
   auto note = [&](int i) -> const Event* {
     if (i < 0 || i >= (int)order.size() || order[i] < 0 || order[i] >= (int)s.events.size()) return nullptr;
@@ -66,14 +72,18 @@ RunSummary summarize(const Song& s, const std::vector<NoteResult>& notes) {
   return r;
 }
 
+static bool playedNote(const Song& s, int ev, const Instrument& player) {  // a note of its own the player plays
+  if (ev < 0 || ev >= (int)s.events.size()) return false;
+  const Event& e = s.events[ev];
+  return e.kind == Kind::Note && !tiedFrom(s, ev) && player.plays(e.midi);
+}
+
 std::vector<NoteResult> runNotes(const Song& s, const std::vector<int>& order, const std::vector<NoteResult>& byEvent,
                                  const Instrument& player) {
   std::vector<NoteResult> out;
   size_t end = 0;  // just after the last graded note
   for (int ev : order) {
-    if (ev < 0 || ev >= (int)s.events.size() || ev >= (int)byEvent.size()) continue;
-    const Event& e = s.events[ev];
-    if (e.kind != Kind::Note || tiedFrom(s, ev) || !player.plays(e.midi)) continue;
+    if (ev >= (int)byEvent.size() || !playedNote(s, ev, player)) continue;
     if (out.empty() && byEvent[ev].grade == NoteGrade::None) continue;  // before the run started
     NoteResult r = byEvent[ev];
     r.ev = ev;
@@ -82,6 +92,12 @@ std::vector<NoteResult> runNotes(const Song& s, const std::vector<int>& order, c
   }
   out.resize(end);
   return out;
+}
+
+bool wholeRun(const Song& s, const std::vector<int>& order, const std::vector<NoteResult>& run, const Instrument& player) {
+  int first = -1, last = -1;
+  for (int ev : order) if (playedNote(s, ev, player)) last = ev, first = first < 0 ? ev : first;
+  return !run.empty() && run.front().ev == first && run.back().ev == last;
 }
 
 // "Bar 3" or "Bars 3, 7, 12" (at most four, then "...")
@@ -191,12 +207,14 @@ void songOpened(Progress& p, const std::string& song) {
 void recordRun(Progress& p, const std::string& song, const std::string& instrument, const RunSummary& run,
                const std::string& today) {
   if (!run.notes) return;
-  SongProgress& sp = p.songs[song][instrument];
-  sp.best = std::max(sp.best, run.score);
-  sp.last.push_back(run.score);
-  if ((int)sp.last.size() > LAST_SCORES) sp.last.erase(sp.last.begin(), sp.last.end() - LAST_SCORES);
-  sp.plays++;
-  sp.lastPlayed = today;
+  if (run.whole) {  // a few notes in tune aren't the song: no best score, stars or play from a partial run
+    SongProgress& sp = p.songs[song][instrument];
+    sp.best = std::max(sp.best, run.score);
+    sp.last.push_back(run.score);
+    if ((int)sp.last.size() > LAST_SCORES) sp.last.erase(sp.last.begin(), sp.last.end() - LAST_SCORES);
+    sp.plays++;
+    sp.lastPlayed = today;
+  }
   auto d = std::lower_bound(p.days.begin(), p.days.end(), today);
   if (d == p.days.end() || *d != today) p.days.insert(d, today);
   songOpened(p, song);

@@ -471,7 +471,7 @@ void Page::drawHolds() {
   for (auto& sl : slots) {
     if (sl.ev >= (int)a.holds.size() || !a.holds[sl.ev] || a.holds[sl.ev]->ratio <= 0) continue;
     const HoldResult& hr = *a.holds[sl.ev];
-    const bool live = a.listen && a.mode == App::Wait && sl.ev == a.cursor;
+    const bool live = beingHeld(a, sl.ev);  // the held note and the notes tied onto it
     const float tw = std::max(headW * 1.6f, std::min(sl.w - sp * 0.6f, sp * 3.2f));
     const ImVec2 t0{sl.cx - tw / 2, chartTopOf(sl.sys) - sp * 0.4f - h}, t1{t0.x + tw, t0.y + h};
     if (shown(sl.sys) && over({t0.x - sp * 0.3f, t0.y - sp * 0.4f}, {t1.x + sp * 0.3f, t1.y + sp * 0.4f})) {
@@ -640,7 +640,7 @@ void Page::holdTooltip() {
   const HoldResult& h = *a.holds[hoverHold];
   const double want = h.beats / h.ratio;
   const std::string of = trf(want <= 1 ? "%s beat" : "%s beats", beatCount(want).c_str());
-  if (a.listen && a.mode == App::Wait && hoverHold == a.cursor)
+  if (beingHeld(a, hoverHold))
     tip(tr("Holding now"), trf("Keep it going: %s of %s so far.", beatCount(h.beats).c_str(), of.c_str()));
   else
     tip(tr(h.verdict == Hold::Good ? "Good length" : h.verdict == Hold::Short ? "A bit short" : "A bit long"),
