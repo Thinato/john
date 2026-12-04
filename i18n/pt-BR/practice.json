@@ -38,5 +38,7 @@
  "Stay quiet for a second: sets the noise gate just above the room noise.": "Fique em silêncio por um segundo: põe o limiar de ruído logo acima do ruído do ambiente.",
  "measuring the room noise: stay quiet...": "medindo o ruído do ambiente: fique em silêncio...",
  "too quiet: drag the marker left, or raise the input volume in your system's sound settings": "baixo demais: arraste o marcador para a esquerda ou aumente o volume de entrada nas configurações de som do sistema",
- "sound, but no note in the range of %s (other sounds? or check My instrument in Settings)": "há som, mas nenhuma nota na extensão de %s (outros sons? ou confira Meu instrumento em Configurações)"
+ "sound, but no note in the range of %s (other sounds? or check My instrument in Settings)": "há som, mas nenhuma nota na extensão de %s (outros sons? ou confira Meu instrumento em Configurações)",
+ "SHEET": "PARTITURA",
+ "zoom %.0f": "zoom %.0f"
 }

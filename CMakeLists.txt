@@ -130,6 +130,27 @@ if(NOT EXISTS ${NOTO})
   endif()
 endif()
 
+# Nunito (SIL OFL 1.1), the interface font, in the weights the design uses (#24): static TTFs from the upstream repo at a
+# pinned commit (Google Fonts ships only the variable font, which ImGui can't instance). Lucide (ISC): the stroke icons
+# as a font, pinned; gui_theme.cpp lists the code points of this version.
+set(NUNITO https://raw.githubusercontent.com/googlefonts/nunito/ed889dda6d742a0495c1963898e1b3567ab61a15/fonts/TTF)
+set(LUCIDE_VERSION 1.87.0)
+set(UI_FONTS "")
+function(john_font name url sha256)  # into the build folder, next to Bravura and Noto Sans
+  set(f ${CMAKE_BINARY_DIR}/${name})
+  if(NOT EXISTS ${f})
+    john_download(${url} ${sha256})
+    if(DOWNLOADED)
+      file(COPY_FILE ${DOWNLOADED} ${f})
+    endif()
+  endif()
+  set(UI_FONTS ${UI_FONTS} ${name} PARENT_SCOPE)
+endfunction()
+john_font(Nunito-SemiBold.ttf ${NUNITO}/Nunito-SemiBold.ttf b993b443935abd1e26e290c20ba3febf1c2bb752eeabbb88cfb399c877f947af)
+john_font(Nunito-ExtraBold.ttf ${NUNITO}/Nunito-ExtraBold.ttf 2d0979711b8cdf8be91827776b493e5483e639985d79acd937d752e1c13ce6c6)
+john_font(Nunito-Black.ttf ${NUNITO}/Nunito-Black.ttf d6667951b63587cd9374c5f7c02d2d0200704329d0f50ff1fac44e949fd2c7c0)
+john_font(lucide.ttf https://cdn.jsdelivr.net/npm/lucide-static@${LUCIDE_VERSION}/font/lucide.ttf d10c0ec2b534d2541e558620f3221daf0fcba0bc4e10202fe22b0dc41ac59f72)
+
 add_library(john_core STATIC src/song.cpp src/theory.cpp src/catalog.cpp src/settings.cpp src/i18n.cpp src/import_audio.cpp
   src/abc.cpp src/analyze.cpp src/sound.cpp src/transcribe.cpp src/miniaudio.cpp src/musicxml.cpp ${miniz_SOURCE_DIR}/miniz.c
   src/progress.cpp)
@@ -143,7 +164,7 @@ if(APPLE)
 endif()
 
 add_executable(john src/gui_main.cpp src/gui_panels.cpp src/gui_score.cpp src/gui_practice.cpp src/gui_settings.cpp
-  src/gui_import.cpp src/audio.cpp
+  src/gui_import.cpp src/gui_theme.cpp src/gui_home.cpp src/gui_lessons.cpp src/audio.cpp
   ${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp
   ${imgui_SOURCE_DIR}/imgui_tables.cpp ${imgui_SOURCE_DIR}/imgui_widgets.cpp
   ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
@@ -154,11 +175,15 @@ if(EMSCRIPTEN)
   # john.html/.js/.wasm/.data. Fonts, lessons/, demo/, i18n/ and instruments/ are bundled in john.data, the data folder lives in IndexedDB
   # (web/pre.js), audio is miniaudio's Web Audio backend. No MCP server, no tests.
   target_compile_definitions(john_core PRIVATE JOHN_LESSONS="/lessons" JOHN_I18N="/i18n" JOHN_INSTRUMENTS="/instruments")
-  target_compile_definitions(john PRIVATE JOHN_FONT="/fonts/Bravura.otf" JOHN_TEXT_FONT="/fonts/NotoSans-Regular.ttf")
+  target_compile_definitions(john PRIVATE JOHN_FONTS="/fonts")
+  set(preload_fonts "")
+  foreach(f ${UI_FONTS})
+    list(APPEND preload_fonts "SHELL:--preload-file ${CMAKE_BINARY_DIR}/${f}@/fonts/${f}")
+  endforeach()
   target_compile_options(john PRIVATE --use-port=contrib.glfw3)
   target_link_options(john PRIVATE --use-port=contrib.glfw3 -sALLOW_MEMORY_GROWTH -lidbfs.js  # SHELL: stops de-duplication
     "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/web/pre.js" "SHELL:--shell-file ${CMAKE_SOURCE_DIR}/web/shell.html"
-    "SHELL:--preload-file ${BRAVURA}@/fonts/Bravura.otf" "SHELL:--preload-file ${NOTO}@/fonts/NotoSans-Regular.ttf"
+    "SHELL:--preload-file ${BRAVURA}@/fonts/Bravura.otf" "SHELL:--preload-file ${NOTO}@/fonts/NotoSans-Regular.ttf" ${preload_fonts}
     "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/lessons@/lessons" "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/demo@/demo"
     "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/i18n@/i18n" "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/instruments@/instruments")
   set_target_properties(john PROPERTIES SUFFIX .html LINK_DEPENDS "${CMAKE_SOURCE_DIR}/web/pre.js;${CMAKE_SOURCE_DIR}/web/shell.html")
@@ -227,7 +252,7 @@ endif()
 set_property(SOURCE src/settings.cpp APPEND PROPERTY COMPILE_DEFINITIONS JOHN_LESSONS="${CMAKE_SOURCE_DIR}/lessons")
 set_property(SOURCE src/i18n.cpp APPEND PROPERTY COMPILE_DEFINITIONS JOHN_I18N="${CMAKE_SOURCE_DIR}/i18n")
 set_property(SOURCE src/catalog.cpp APPEND PROPERTY COMPILE_DEFINITIONS JOHN_INSTRUMENTS="${CMAKE_SOURCE_DIR}/instruments")
-set_property(SOURCE src/gui_main.cpp APPEND PROPERTY COMPILE_DEFINITIONS JOHN_FONT="${BRAVURA}" JOHN_TEXT_FONT="${NOTO}")
+set_property(SOURCE src/gui_theme.cpp APPEND PROPERTY COMPILE_DEFINITIONS JOHN_FONTS="${CMAKE_BINARY_DIR}")
 target_compile_definitions(john PRIVATE GL_SILENCE_DEPRECATION)
 find_package(OpenGL REQUIRED)
 target_link_libraries(john PRIVATE glfw OpenGL::GL)

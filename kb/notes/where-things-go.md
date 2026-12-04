@@ -31,12 +31,15 @@ The viewer and the MCP server (not in `john_core`, no test file of their own; `c
 | Area | File |
 |---|---|
 | `App` (all viewer state), `Score` (glyph and text drawing), declarations of every function more than one GUI file uses | `src/gui.hpp` |
-| `main()`: window, fonts, the frame loop, `JOHN_SNAPSHOT`; text helpers `L()`, `utf8()`, `keyLabel()`, `instName()`, `myInstrument()` | `src/gui_main.cpp` |
-| Main window: song list (`songList()`), `songArea()`, details panel and legend, the open song (`open()`, `poll()`, `editSong()`) | `src/gui_panels.cpp` |
+| `main()`: window, the frame loop (rail, then the page `App::page` names), `JOHN_SNAPSHOT`; text helpers `L()`, `utf8()`, `keyLabel()`, `instName()`, `myInstrument()` | `src/gui_main.cpp` |
+| The look: palettes (`pal()`, `applyTheme()`), fonts (`loadFonts()`, `font()`), shared widgets (buttons, segmented, chip, toggle, cards, icons), the rail (gui-theme-rail-pages) | `src/gui_theme.cpp` |
+| Home page (`homePage()`) | `src/gui_home.cpp` |
+| Songs page (`songsPage()`: song list, details panel), Practice's selected-note panel and legend (`noteDetails()`), the open song (`open()`, `practice()`, `poll()`, `editSong()`) | `src/gui_panels.cpp` |
 | The score: `drawScore()` and its steps (`Page`: layout, staves, bars, rests, notes, marks, charts, lyrics, pitch track, beams, note tooltip) | `src/gui_score.cpp` |
-| Playback, mic, wait-for-me, play-along, the transport bar | `src/gui_practice.cpp` |
-| Settings window, custom instrument editor, Find my range | `src/gui_settings.cpp` |
-| Import song (ABC, MusicXML, images on the web), Import audio | `src/gui_import.cpp` |
+| Practice page (`practicePage()`): playback, mic, wait-for-me, play-along, the transport bar, sheet options | `src/gui_practice.cpp` |
+| Lessons page (`lessonsPage()`, `lessonTile()`) | `src/gui_lessons.cpp` |
+| Settings page (`settingsPage()`), custom instrument editor, Find my range (floating windows) | `src/gui_settings.cpp` |
+| Import page (`importPage()`, `importPoll()`): Import song (ABC, MusicXML, images on the web), Import audio | `src/gui_import.cpp` |
 | MCP: JSON-RPC loop, `initialize`, the agent guide (`GUIDE`), tool lookup | `src/mcp_main.cpp` |
 | MCP: `Tool`, `tool()`, schema pieces shared by areas, the list of areas | `src/mcp.hpp` |
 | MCP tools: songs (list, import, get, analyze, techniques on notes, update, delete bars) / transcription / technique catalog / instruments | `src/mcp_songs.cpp` / `mcp_audio.cpp` / `mcp_techniques.cpp` / `mcp_instruments.cpp` |
@@ -48,8 +51,8 @@ Every PR used to append to the same `test_core.cpp`, `pt-BR.json`, `john.hpp` an
 - A new test is a new `TEST(name) { ... }` in its area's `tests/core/<area>.cpp`; it registers itself and gets a new, empty data folder (`home`, `$JOHN_HOME`), so it must not rely on files another test left. In-memory state (language, solfege, technique cache) is not reset: a test that changes it puts it back. `build/john-tests <name>` runs one test; a new area file needs no CMake line (glob).
 - A new string is one line in the `i18n/pt-BR/<area>.json` that matches the code it comes from. Files merge at load (`loadStrings()`), and the `viewer_language` test fails on a key defined twice, a missing key from any `src/*.cpp`, or a bad value.
 - A new core function goes in its area's `.cpp` and header. A new area gets its own pair, added to `john.hpp` and the `john_core` sources in `CMakeLists.txt`.
-- A new viewer window: a `fooWindow(App&)` in the `gui_*.cpp` of its subject, declared in `gui.hpp`, called once from the frame loop in `main()`; its state is a block of `App` fields. A new subject gets its own `gui_<area>.cpp`, added to the `john` sources in `CMakeLists.txt`. A helper two GUI files need is declared in `gui.hpp` and defined once, never copied.
-- A setting's UI is one line in `settingsWindow()` (`gui_settings.cpp`), next to its field (settings-add-a-setting).
+- A new page: a `Screen` value, a rail item and its own `gui_<page>.cpp` with one `fooPage(App&)` declared in `gui.hpp` (gui-theme-rail-pages). A popup or floating window (like the instrument editor): a `fooWindow(App&)` in the `gui_*.cpp` of its subject, called once from the frame loop in `main()`; its state is a block of `App` fields. A new subject gets its own `gui_<area>.cpp`, added to the `john` sources in `CMakeLists.txt`. A helper two GUI files need is declared in `gui.hpp` and defined once, never copied; colours and widgets come from `gui_theme.cpp`.
+- A setting's UI is one line in `settingsPage()` (`gui_settings.cpp`), next to its field (settings-add-a-setting).
 - A new MCP tool: a handler named after the tool (`static std::string get_song(const json& a)`) and one `tool("name", "description", schema, handler)` entry in its area's table (`songTools()`, ...) in `mcp_<area>.cpp`. `tools/list` shows the areas in the order `tools()` in `mcp_main.cpp` joins them, and each table in its order. A new area: `mcp_<area>.cpp`, its `...Tools()` in `mcp.hpp` and `tools()`, and the `john-mcp` sources. Tool replies stay English and nothing else may reach stdout. Its smoke checks are a new `tests/mcp/<area>/<tool>.sh` (mcp-smoke-per-tool-checks).
 - User docs: the feature's `docs/<area>.md`. The README only changes for install, build or a new doc.
 
@@ -57,5 +60,5 @@ Every PR used to append to the same `test_core.cpp`, `pt-BR.json`, `john.hpp` an
 Two branches still touch the same line only here; keep these edits to one line so a conflict is trivial:
 - a new setting: its field in `Settings` (`settings.hpp`) and its name in the JSON list in `settings.cpp`;
 - a new MCP tool: its `tool(...)` entry in the area's table (a new area: `tools()` in `mcp_main.cpp`);
-- a new viewer window: its call in the frame loop in `gui_main.cpp`;
+- a new page or viewer window: its `case` or call in the frame loop in `gui_main.cpp` (a page also adds a rail item in `gui_theme.cpp`);
 - a new source file of an existing area target: one line in `CMakeLists.txt` (tests and smoke scenarios are globbed: none).

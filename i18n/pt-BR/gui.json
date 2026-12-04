@@ -12,7 +12,6 @@
 
  "SONGS": "MÚSICAS",
  "No songs yet. Ask the agent to import one via the john MCP server.": "Nenhuma música ainda. Peça ao agente para importar uma pelo servidor MCP john.",
- "No songs yet. Add one with Import song below.": "Nenhuma música ainda. Adicione uma com Importar música, abaixo.",
  "Get the desktop app": "Baixar o aplicativo para computador",
  "Adds the AI agent (MCP), audio transcription and songs on disk.": "Inclui o agente de IA (MCP), a transcrição de áudio e as músicas salvas no disco.",
  "Follow agent": "Seguir o agente",
@@ -36,5 +35,22 @@
  "Click a note to see and edit its techniques.": "Clique em uma nota para ver e editar as técnicas dela.",
  "Legend": "Legenda",
  "Fingering chart: top three holes = left hand, bottom three = right hand. Filled = covered, empty = open, half = half-covered. + = blow harder (second octave).": "Diagrama de digitação: os três furos de cima = mão esquerda, os três de baixo = mão direita. Cheio = tampado, vazio = aberto, metade = meio tampado. + = sopre mais forte (segunda oitava).",
- "Music font missing (Bravura.otf). Re-run cmake to download it.": "Fonte musical ausente (Bravura.otf). Rode o cmake de novo para baixá-la."
+ "Music font missing (Bravura.otf). Re-run cmake to download it.": "Fonte musical ausente (Bravura.otf). Rode o cmake de novo para baixá-la.",
+ "Home": "Início",
+ "Songs": "Músicas",
+ "Practice": "Praticar",
+ "Welcome to John": "Bem-vindo ao John",
+ "Your %s is ready.": "Tudo pronto para tocar: %s.",
+ "CONTINUE": "CONTINUAR",
+ "START HERE": "COMECE AQUI",
+ "Resume": "Continuar",
+ "See all": "Ver todas",
+ "Choose a song": "Escolher uma música",
+ "Pick a song to practise first.": "Escolha primeiro uma música para praticar.",
+ "LESSON %d": "LIÇÃO %d",
+ "No lessons in this data folder.": "Nenhuma lição nesta pasta de dados.",
+ "Step by step from your first notes: open one and play along.": "Passo a passo desde as primeiras notas: abra uma e toque junto.",
+ "No songs yet. Add one on the Import page.": "Nenhuma música ainda. Adicione uma na página Importar.",
+ "Open the sheet to play along (or double-click the song)": "Abre a partitura para tocar junto (ou clique duas vezes na música)",
+ "Pick a song on the left to see it here.": "Escolha uma música à esquerda para vê-la aqui."
 }

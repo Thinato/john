@@ -4,7 +4,7 @@ John can listen to a recording and write a first draft of the sheet. Desktop onl
 
 ## Import audio in the viewer
 
-**Import audio** is a button in the sidebar.
+**Import audio** is on the **Import** page.
 
 1. Drop an mp3, wav or flac file on the window, or paste its path.
 2. Set the options you need (all optional):
@@ -16,9 +16,9 @@ John can listen to a recording and write a first draft of the sheet. Desktop onl
    - *Rubato*, for music whose tempo drifts.
 3. Press *Transcribe*.
 
-John keeps working while it listens. The draft opens as a new song in *Unsorted*:
+John keeps working while it listens. The draft opens in Practice as a new song in *Unsorted*:
 
-- Its notes give the detected tempo, meter and key, and whether Demucs ran. The window also shows whether Demucs ran.
+- Its notes give the detected tempo, meter and key, and whether Demucs ran. With Demucs, the Import page stays open to say whether it ran.
 - Doubtful notes get the comment "unclear in the recording, check by ear".
 - In a whistle draft, the cuts, taps and rolls John hears are marked on their notes as candidates.
 - Under each line of music, a strip shows the pitch John heard in the recording. It is faint where John was unsure. This pitch track is kept in `tracks/<id>.json`, next to `songs/`.

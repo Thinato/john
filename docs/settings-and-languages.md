@@ -2,7 +2,7 @@
 
 ## Settings
 
-**Settings** is a button in the sidebar. It has:
+**Settings** is the page at the bottom of the rail on the left. It has:
 
 - language;
 - note names: C D E or Do Re Mi;
@@ -19,7 +19,7 @@
 - the instrument new songs get when the agent doesn't name one;
 - your own instruments (see [Instruments](instruments.md#custom-instruments)).
 
-Changes apply at once and are kept between sessions. The controls in the main window (hints, zoom, sound, metronome, volume, tolerance) change the same settings.
+Changes apply at once and are kept between sessions. The controls on the Practice page (hints, zoom, sound, metronome, volume, tolerance) change the same settings.
 
 On the desktop, settings are kept in `~/Documents/John/settings.json`. On the web, in the browser.
 

@@ -1,4 +1,5 @@
-// Playback and practice: the transport bar, the mic, wait-for-me and play-along grading.
+// The Practice page: playback and practice (the transport bar, the mic, wait-for-me and play-along grading), the score
+// and its side panel.
 #include "gui.hpp"
 #include <algorithm>
 #include <cmath>
@@ -282,4 +283,65 @@ void transportBar(App& a) {
   if (a.listen && a.mode == App::Wait && a.waitK >= (int)a.order.size()) { ImGui::SameLine(); ImGui::TextColored({0.3f, 0.9f, 0.4f, 1}, "%s", tr("Done! Well played.")); }
   else if (total) { ImGui::SameLine(); rowText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), trf("%d/%d right", good, total)); }
   if (!a.audio.error.empty()) ImGui::TextColored({1, 0.4f, 0.4f, 1}, "%s", a.audio.error.c_str());
+}
+
+// The side panel's sheet options (they were in the song list's column).
+static void sheetOptions(App& a) {
+  sectionLabel(tr("SHEET"));
+  const bool noHints = !myInstrument(a.set).hints;  // only the whistle has hints so far
+  ImGui::BeginDisabled(noHints);
+  bool shown = a.set.hints && !noHints;  // off while disabled; a.set.hints keeps the choice for a whistle
+  if (toggle(L("Instrument hints").c_str(), &shown) && !noHints) a.set.hints = shown;
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+    if (noHints) ImGui::SetTooltip(tr("No hints for the %s yet"), instName(myInstrument(a.set)).c_str());
+    else ImGui::SetTooltip("%s", tr("Show fingering charts and fingerings for the notes"));
+  }
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  ImGui::SliderFloat("###zoom", &a.set.zoom, 6, 16, tr("zoom %.0f"));
+}
+
+void practicePage(App& a) {
+  if (!a.song) {
+    pageTitle(tr("Practice"), tr("Pick a song to practise first."));
+    if (primaryButton(L("Choose a song").c_str(), "book")) a.page = Screen::Songs;
+    return;
+  }
+  Song& s = *a.song;
+  ImGui::PushFont(font(Black), 28);
+  ImGui::TextWrapped("%s", songText(s, s.title).c_str());
+  ImGui::PopFont();
+  ImGui::TextDisabled("%s  |  %s  |  %s", keyName(s.key).c_str(), s.meter.c_str(), tr(s.folder.empty() ? "Unsorted" : s.folder.c_str()));
+  const ImVec2 avail = ImGui::GetContentRegionAvail();
+  float sideW = std::clamp(avail.x * 0.28f, 260.0f, 340.0f);
+#ifdef __EMSCRIPTEN__
+  const Original* original = a.originalOf.count(a.current) && a.showOriginal ? &a.originals[a.originalOf[a.current]] : nullptr;
+  if (original) sideW = avail.x * 0.45f;  // the original image (#75) takes the side panel, wider to compare
+#endif
+  const float mainW = avail.x - sideW - 16;
+  ImGui::BeginGroup();
+  beginCard("transport", {mainW, 0});
+  transportBar(a);
+  endCard();
+  ImGui::Dummy({0, 2});
+  ImGui::BeginChild("score", {mainW, 0});  // the score draws its own paper
+  drawScore(a, s);
+  ImGui::EndChild();
+  ImGui::EndGroup();
+  ImGui::SameLine(0, 16);
+  beginCard("side", {0, avail.y - 6});  // 6: room for the card's drop
+  sheetOptions(a);
+#ifdef __EMSCRIPTEN__
+  if (a.originalOf.count(a.current)) {
+    toggle(L("Show the original image").c_str(), &a.showOriginal);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The image this song was read from, next to the sheet"));
+  }
+  ImGui::Separator();
+  if (original) originalPanel(a, *original);
+  else
+#else
+  ImGui::Separator();
+#endif
+    noteDetails(a);
+  endCard();
 }
