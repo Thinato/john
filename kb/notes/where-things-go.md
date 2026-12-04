@@ -34,9 +34,9 @@ The viewer and the MCP server (not in `john_core`, no test file of their own; `c
 | `main()`: window, the frame loop (rail, then the page `App::page` names), `JOHN_SNAPSHOT`; text helpers `L()`, `utf8()`, `keyLabel()`, `instName()`, `myInstrument()` | `src/gui_main.cpp` |
 | The look: palettes (`pal()`, `applyTheme()`), fonts (`loadFonts()`, `font()`), shared widgets (buttons, segmented, chip, toggle, cards, icons), the rail (gui-theme-rail-pages) | `src/gui_theme.cpp` |
 | Home page (`homePage()`) | `src/gui_home.cpp` |
-| Songs page (`songsPage()`: song list, details panel), Practice's selected-note panel and legend (`noteDetails()`), the open song (`open()`, `practice()`, `poll()`, `editSong()`) | `src/gui_panels.cpp` |
+| Songs page (`songsPage()`: song list, details panel), Practice's selected-note panel (`noteDetails()`), the open song (`open()`, `practice()`, `poll()`, `editSong()`) | `src/gui_panels.cpp` |
 | The score: `drawScore()` and its steps (`Page`: layout, staves, bars, rests, notes, marks, charts, lyrics, pitch track, beams, note tooltip) | `src/gui_score.cpp` |
-| Practice page (`practicePage()`): playback, mic, wait-for-me, play-along, the transport bar, sheet options | `src/gui_practice.cpp` |
+| Practice page (`practicePage()`): header, transport card, More menu, coach panel, end-of-run review; playback, mic, wait-for-me (hold length), play-along | `src/gui_practice.cpp` |
 | Lessons page (`lessonsPage()`, `lessonTile()`) | `src/gui_lessons.cpp` |
 | Settings page (`settingsPage()`), custom instrument editor, Find my range (floating windows) | `src/gui_settings.cpp` |
 | Import page (`importPage()`, `importPoll()`): Import song (ABC, MusicXML, images on the web), Import audio | `src/gui_import.cpp` |
