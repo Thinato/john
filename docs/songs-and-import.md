@@ -6,24 +6,23 @@ How songs get into John, where they are kept, and the lessons that come with it.
 
 The rail on the left switches between John's pages:
 
-- **Home**: continue the song you have open, and the first lessons.
+- **Home**: a greeting, Continue with the song you opened last (or lesson 1), your practice streak and this week, the next lesson on your path, and recent songs with their best score.
 - **Songs**: the song list. Click a song to see its details (folder, instrument, key), double-click it or press *Practice* to play it.
 - **Practice**: the sheet, with Play, the mic, the sheet options (hints, zoom), the selected note's techniques and the legend.
-- **Lessons**: the lessons that come with John, in order.
-- **Import**: Import song, and on the desktop Import audio.
+- **Lessons**: the course in units, as a path of round nodes with stars (60, 80 and 95% of notes in tune earn 1, 2 and 3). Click a lesson for its notes, new fingerings, skills and goals, then Start lesson.
+- **Import**: add a song from ABC text, a file, a photo or PDF (web), or a recording (desktop).
 - **Settings**: at the bottom of the rail.
 
 ## Import song
 
-**Import song** is on the **Import** page, on the web and on the desktop. No agent needed.
+The **Import** page works in three steps: *1 · Where is the song?* (four cards), *2* the panel of the card you picked, and *3 · About the song* on the right, with the button that does it. No agent needed.
 
-- Paste ABC notation (from thesession.org, abcnotation.com, ...) and press *Import*.
-- Or open a file:
-  - an `.abc` file;
-  - a MusicXML score: `.musicxml`, `.xml` or zipped `.mxl`, as MuseScore, Finale, Sibelius and flat.io export it.
-- On the web, use *Open a file...*. On the desktop, type the file's path or drop it on the window.
+- *Paste ABC*: paste ABC notation (from thesession.org, abcnotation.com, ...) and press *Import*. Under the box John says how it reads, and on the right whether it fits your instrument.
+- *Sheet music file*: an `.abc` file or a MusicXML score (`.musicxml`, `.xml` or zipped `.mxl`, as MuseScore, Finale, Sibelius and flat.io export it). On the web, *Choose a file* imports it at once. On the desktop, type the file's path or drop it on the window (that fills the path in), then press *Import*.
+- *Photo or PDF* (web only) and *Recording* (desktop only, see [Transcription](transcription.md)) are the other two cards; the one that isn't available shows greyed out or is hidden.
+- At the bottom, *Or ask an AI assistant* explains that agents can add songs through the MCP server, and *How to connect* opens [docs/mcp-tools.md](mcp-tools.md) on GitHub (on the desktop it copies the link).
 
-Pick the instrument the sheet is for at the top, with the whistle or harmonica key. It starts on the Settings instrument and is remembered until you close John.
+On the right, pick the instrument the sheet is for (*Written for*, with the whistle or harmonica key) and the *Folder* (Unsorted by default). It starts on the Settings instrument and is remembered until you close John. The *Title* is read from the tune and shown, not edited.
 
 What you get:
 
@@ -31,13 +30,13 @@ What you get:
 - If many notes fall outside the instrument's range, John suggests *Play in key* (see [Instruments](instruments.md#play-a-song-in-another-key)).
 - A MusicXML score becomes one song, from its first part and voice. Chords are reduced to the top note.
 - Lyrics are shown under the notes: ABC `w:` and MusicXML `<lyric>`, first verse.
-- Warnings are listed under the box, and the first song opens: *Practice* takes you to it.
+- With one song and nothing to report, it opens in Practice. Otherwise the page stays and lists the warnings, with *Open in Practice*.
 
 The ABC reader understands thesession.org tune bodies, grace notes as cuts and taps, `!decorations!`, tuplets, voltas and `w:` lyrics.
 
 ## Images and PDFs (web only for now)
 
-On the web, *Open a file...* also takes a photo, scan or PDF of sheet music: PNG, JPG, WebP, and HEIC where the browser opens it.
+On the web, the *Photo or PDF* card (*Choose a file*) also takes a photo, scan or PDF of sheet music: PNG, JPG, WebP, and HEIC where the browser opens it.
 
 - A music reader that runs in the browser reads every page in order into one song: [copisteria](https://github.com/kobimusic/copisteria) with the copista-2m model.
 - The image never leaves the device.
