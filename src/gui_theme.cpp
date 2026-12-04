@@ -350,27 +350,31 @@ void pageTitle(const std::string& title, const std::string& subtitle) {
   ImGui::Dummy({0, ui::grid * 2});
 }
 
-// ---------------- the rail ----------------
-// One page: icon over its label, 72 px wide; the current page is highlighted with a green icon.
-static bool railItem(const char* english, const char* ic, bool current) {
+// ---------------- the rail and the tab bar ----------------
+// One page: icon over its label in a w x h box at the cursor; the current page is highlighted with a green icon.
+static bool railItem(const char* english, const char* ic, bool current, float w, float h) {
   const Palette& p = pal();
   const char* label = tr(english);
-  const ImVec2 o = ImGui::GetCursorScreenPos();
-  const float w = 72, h = 64;
-  ImGui::SetCursorScreenPos({o.x + (ImGui::GetContentRegionAvail().x - w) / 2, o.y});
   Press b = press(english, {w, h}, ui::radius);
   if (!b.visible) return false;
   ImDrawList* dl = ImGui::GetWindowDrawList();
   if (current || b.hovered) dl->AddRectFilled(b.bb.Min, b.bb.Max, col(p.panel), ui::radius);
-  drawIcon(dl, ic, {b.bb.GetCenter().x, b.bb.Min.y + 22}, 24, col(current ? p.goSoft : b.hovered ? p.text : p.muted));
+  drawIcon(dl, ic, {b.bb.GetCenter().x, b.bb.Min.y + std::round(h * 0.34f)}, 24, col(current ? p.goSoft : b.hovered ? p.text : p.muted));
   ImFont* f = font(ExtraBold);
-  float fs = 12;
+  const float fs0 = h < 64 ? 11 : 12;
+  float fs = fs0;
   ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0, label);
   if (ts.x > w - 4) fs *= (w - 4) / ts.x, ts = f->CalcTextSizeA(fs, FLT_MAX, 0, label);  // long translations shrink
-  dl->AddText(f, fs, {b.bb.GetCenter().x - ts.x / 2, b.bb.Min.y + 42}, col(current || b.hovered ? p.text : p.muted), label);
-  if (ts.x > 0 && b.hovered && fs < 12) ImGui::SetTooltip("%s", label);
+  dl->AddText(f, fs, {b.bb.GetCenter().x - ts.x / 2, b.bb.Min.y + h - 22}, col(current || b.hovered ? p.text : p.muted), label);
+  if (ts.x > 0 && b.hovered && fs < fs0) ImGui::SetTooltip("%s", label);
   return b.pressed;
 }
+
+struct RailPage { Screen page; const char* icon; const char* label; };
+static const RailPage RAIL[] = {
+  {Screen::Home, "house", "Home"}, {Screen::Songs, "book", "Songs"}, {Screen::Practice, "mic", "Practice"},
+  {Screen::Lessons, "graduation-cap", "Lessons"}, {Screen::Import, "upload", "Import"}, {Screen::Settings, "sliders-horizontal", "Settings"},
+};
 
 void rail(App& a) {
   const Palette& p = pal();
@@ -391,16 +395,33 @@ void rail(App& a) {
   const ImVec2 ts = font(Black)->CalcTextSizeA(18, FLT_MAX, 0, "john");
   dl->AddText(font(Black), 18, {cx - ts.x / 2, o.y + 50}, col(p.text), "john");
   ImGui::Dummy({0, 50 + ts.y + 18});
-  struct Item { Screen page; const char* icon; const char* label; };
-  static const Item items[] = {
-    {Screen::Home, "house", "Home"}, {Screen::Songs, "book", "Songs"}, {Screen::Practice, "mic", "Practice"},
-    {Screen::Lessons, "graduation-cap", "Lessons"}, {Screen::Import, "upload", "Import"},
-  };
-  for (auto& it : items)
-    if (railItem(it.label, it.icon, a.page == it.page)) a.page = it.page;
-  // Settings at the bottom
-  ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY(), ImGui::GetWindowHeight() - 16 - 64));
-  if (railItem("Settings", "sliders-horizontal", a.page == Screen::Settings)) a.page = Screen::Settings;
+  const float w = 72, h = 64, x = ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - w) / 2;
+  for (auto& it : RAIL) {
+    if (it.page == Screen::Settings)  // Settings at the bottom
+      ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY(), ImGui::GetWindowHeight() - 16 - h));
+    ImGui::SetCursorPosX(x);
+    if (railItem(it.label, it.icon, a.page == it.page, w, h)) a.page = it.page;
+  }
   ImGui::PopStyleVar();
+  ImGui::EndChild();
+}
+
+// Narrow windows: the rail's pages in a row along the bottom (the Phone mockup), each an equal share of the width.
+void tabBar(App& a) {
+  const Palette& p = pal();
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, p.rail);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {4, 6});
+  ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0);
+  ImGui::BeginChild("tabBar", {0, ui::tabBarH}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+  ImGui::PopStyleVar(2);
+  ImGui::PopStyleColor();
+  const ImVec2 wp = ImGui::GetWindowPos();
+  ImGui::GetWindowDrawList()->AddLine(wp, {wp.x + ImGui::GetWindowWidth(), wp.y}, col(p.line));
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  const float w = ImGui::GetContentRegionAvail().x / std::size(RAIL), h = ui::tabBarH - 12;
+  for (size_t i = 0; i < std::size(RAIL); i++) {
+    ImGui::SetCursorScreenPos({o.x + i * w, o.y});
+    if (railItem(RAIL[i].label, RAIL[i].icon, a.page == RAIL[i].page, w, h)) a.page = RAIL[i].page;
+  }
   ImGui::EndChild();
 }

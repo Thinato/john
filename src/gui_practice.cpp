@@ -417,9 +417,39 @@ static void place(Row& r, float w, float h) {
   ImGui::SetCursorPosY(r.top + (rowH - h) / 2);
 }
 
+// The sound John plays the tune with: its name, and the list to pick it (the transport's sound button; More on a phone)
+static std::string soundLabel(const App& a) {
+  return a.set.sound.empty() ? instName(myInstrument(a.set)) : instName(a.set.sound, a.set.whistle, a.set.harp);
+}
+static void soundList(App& a) {
+  const bool playing = a.audio.playing();
+  const std::string mine = instName(myInstrument(a.set));
+  if (ImGui::Selectable(trf("%s (mine)", mine.c_str()).c_str(), a.set.sound.empty())) { a.set.sound.clear(); if (playing) restartHere(a); }
+  for (auto& id : SOUNDS)
+    if (ImGui::Selectable(instName(id, a.set.whistle, a.set.harp).c_str(), a.set.sound == id)) { a.set.sound = id; if (playing) restartHere(a); }
+}
+
 void transportBar(App& a) {
   const Palette& p = pal();
+  // a phone (ui::narrow()), like the Phone mockup: the modes across the top, then back, Play (the rest of the row) and the
+  // metronome as an icon, then tempo and the mic; the sound is in More
+  const bool phone = ui::narrow();
   Row row;
+  // the mode: wait for me, play along, listen
+  const std::string modes[] = {tr("Wait for me"), tr("Play along"), tr("Listen")};
+  auto modeControl = [&](float width) {
+    int mode = a.mode;
+    if (segmented("mode", mode, {modes[0].c_str(), modes[1].c_str(), modes[2].c_str()}, width)) {
+      a.audio.stop();  // a new mode drops the run
+      setMic(a, false);
+      a.inRun = false;
+      a.mode = mode;
+      resetPractice(a);
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("%s", tr("Wait for me: the cursor waits on each note until you play it in tune.\nPlay along: play with the backing; notes turn green (right), red (wrong) or orange (wrong octave). Use headphones, or turn Melody off in More and follow the metronome.\nListen: John plays the tune, the mic stays off."));
+  };
+  if (phone) place(row, ImGui::GetContentRegionAvail().x, 44), modeControl(ImGui::GetContentRegionAvail().x), row.n = 0;
   // back to start: a fresh run from the first note
   place(row, ui::touch, ui::touch);
   if (iconButton("##start", "skip-back", tr("Back to the start"))) {
@@ -429,30 +459,27 @@ void transportBar(App& a) {
   }
   const bool on = running(a);
   const bool space = ImGui::IsKeyPressed(ImGuiKey_Space, false) && !ImGui::GetIO().WantTextInput && !a.review;
-  place(row, 150, 57);
-  if (primaryButton(L(on ? "Pause" : "Play").c_str(), on ? "pause" : "play", 150) || space) on ? stopRun(a) : startRun(a);
+  const float metW = flatW("", "metronome"), playW = phone ? std::max(120.0f, ImGui::GetContentRegionAvail().x - ui::touch - metW - 24) : 150;
+  place(row, playW, 57);
+  if (primaryButton(L(on ? "Pause" : "Play").c_str(), on ? "pause" : "play", playW) || space) on ? stopRun(a) : startRun(a);
   if (ImGui::IsItemHovered())
     ImGui::SetTooltip("%s", a.mode == App::Wait ? tr("Space. Listens from the selected note: the cursor waits until you play each note in tune.")
                             : a.set.countIn ? tr("Space. Starts from the selected note, after a one-bar count-in.") : tr("Space. Starts from the selected note."));
 
-  // the mode: wait for me, play along, listen
-  const std::string modes[] = {tr("Wait for me"), tr("Play along"), tr("Listen")};
-  float modesW = 4 * 4;
-  for (auto& m : modes) modesW += textSize(m, 14, ExtraBold).x + 32;
-  place(row, modesW, 44);
-  int mode = a.mode;
-  if (segmented("mode", mode, {modes[0].c_str(), modes[1].c_str(), modes[2].c_str()})) {
-    a.audio.stop();  // a new mode drops the run
-    setMic(a, false);
-    a.inRun = false;
-    a.mode = mode;
-    resetPractice(a);
+  if (phone) {  // the metronome as an icon, right of Play
+    place(row, metW, ui::touch);
+    if (flatButton("##metronome", "", "metronome", a.set.metronome)) a.set.metronome = !a.set.metronome;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Metronome"));
+  } else {
+    float modesW = 4 * 4;
+    for (auto& m : modes) modesW += textSize(m, 14, ExtraBold).x + 32;
+    place(row, modesW, 44);
+    modeControl(0);
   }
-  if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("%s", tr("Wait for me: the cursor waits on each note until you play it in tune.\nPlay along: play with the backing; notes turn green (right), red (wrong) or orange (wrong octave). Use headphones, or turn Melody off in More and follow the metronome.\nListen: John plays the tune, the mic stays off."));
 
   // tempo
-  place(row, 36 * 2 + 64 + 16, 44);
+  const float bpmW = phone ? 48 : 64;
+  place(row, 36 * 2 + bpmW + 16, 44);
   ImGui::BeginGroup();
   auto tempo = [&](const char* label, float step) {
     ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
@@ -469,36 +496,35 @@ void transportBar(App& a) {
   tempo("−###slower", -5);
   ImGui::SameLine(0, 8);
   const ImVec2 o = ImGui::GetCursorScreenPos();
-  ImGui::Dummy({64, 36});
+  ImGui::Dummy({bpmW, 36});
   if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Quarter notes per minute (song tempo: %s)"), a.song->tempo ? std::to_string(a.song->tempo).c_str() : tr("not set"));
   const std::string bpm = std::to_string((int)std::lround(a.bpm));
   const ImVec2 bs = textSize(bpm, 18, Black), ls = textSize(tr("BPM"), 11, ExtraBold);
-  dl()->AddText(font(Black), 18, {o.x + 32 - bs.x / 2, o.y - 1}, col(p.text), bpm.c_str());
-  dl()->AddText(font(ExtraBold), 11, {o.x + 32 - ls.x / 2, o.y + 21}, col(p.muted), tr("BPM"));
+  dl()->AddText(font(Black), 18, {o.x + bpmW / 2 - bs.x / 2, o.y - 1}, col(p.text), bpm.c_str());
+  dl()->AddText(font(ExtraBold), 11, {o.x + bpmW / 2 - ls.x / 2, o.y + 21}, col(p.muted), tr("BPM"));
   ImGui::SameLine(0, 8);
   tempo("+###faster", 5);
   ImGui::EndGroup();
 
   // metronome, the sound John plays
-  place(row, flatW(tr("Metronome"), "metronome"), ui::touch);
-  if (flatButton("##metronome", tr("Metronome"), "metronome", a.set.metronome)) a.set.metronome = !a.set.metronome;
-  const bool playing = a.audio.playing();
-  auto soundName = [&](const std::string& id) { return instName(id, a.set.whistle, a.set.harp); };
-  const std::string mine = instName(myInstrument(a.set));
-  const std::string sound = trf("%s sound", (a.set.sound.empty() ? mine : soundName(a.set.sound)).c_str());
-  place(row, flatW(sound, "headphones", true), ui::touch);
-  if (flatButton("##sound", sound, "headphones", false, true)) ImGui::OpenPopup("sounds");
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Which instrument plays the tune (saved, also in Settings). The notes sound in your instrument's octave."));
-  if (ImGui::BeginPopup("sounds")) {
-    if (ImGui::Selectable(trf("%s (mine)", mine.c_str()).c_str(), a.set.sound.empty())) { a.set.sound.clear(); if (playing) restartHere(a); }
-    for (auto& id : SOUNDS)
-      if (ImGui::Selectable(soundName(id).c_str(), a.set.sound == id)) { a.set.sound = id; if (playing) restartHere(a); }
-    ImGui::EndPopup();
+  if (!phone) {
+    place(row, flatW(tr("Metronome"), "metronome"), ui::touch);
+    if (flatButton("##metronome", tr("Metronome"), "metronome", a.set.metronome)) a.set.metronome = !a.set.metronome;
+    const std::string sound = trf("%s sound", soundLabel(a).c_str());
+    place(row, flatW(sound, "headphones", true), ui::touch);
+    if (flatButton("##sound", sound, "headphones", false, true)) ImGui::OpenPopup("sounds");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Which instrument plays the tune (saved, also in Settings). The notes sound in your instrument's octave."));
+    if (ImGui::BeginPopup("sounds")) { soundList(a); ImGui::EndPopup(); }
   }
 
   // the mic: on/off, the level meter with the noise gate, Auto (#110); on the right when the row has room
   const std::string autoLabel = std::string(a.noiseTake ? tr("Cancel") : tr("Auto"));
-  const float autoW = textSize(autoLabel, 12, ExtraBold).x + 20, meterW = 120, pillW = 12 + 28 + 10 + meterW + 10 + autoW + 8;
+  // a phone: beside the tempo, the meter as wide as the row leaves; without Auto when that's too narrow (Settings has it)
+  const float rest = ImGui::GetContentRegionAvail().x - (36 * 2 + bpmW + 16) - 12 - (12 + 28 + 10 + 8) - 2;
+  const bool autoShown = !phone || rest - textSize(autoLabel, 12, ExtraBold).x - 30 >= 60;
+  const float autoW = autoShown ? textSize(autoLabel, 12, ExtraBold).x + 20 : 0;
+  const float meterW = phone ? std::clamp(rest - (autoShown ? autoW + 10 : 0), 50.0f, 120.0f) : 120;
+  const float pillW = 12 + 28 + 10 + meterW + (autoShown ? 10 + autoW : 0) + 8;
   place(row, pillW, 44);
   if (ImGui::GetContentRegionAvail().x > pillW) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - pillW);
   const ImVec2 po = ImGui::GetCursorScreenPos();
@@ -515,20 +541,22 @@ void transportBar(App& a) {
   ImGui::SameLine(0, 6);
   ImGui::SetCursorScreenPos({ImGui::GetCursorScreenPos().x, po.y + 12});
   levelMeter(a, meterW);
-  ImGui::SameLine(0, 10);
-  ImGui::SetCursorScreenPos({ImGui::GetCursorScreenPos().x, po.y + 6});
-  ImGui::BeginDisabled(!a.listen);
-  ImGui::PushFont(font(ExtraBold), 12);
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, 8});
-  if (ImGui::Button((autoLabel + "###auto").c_str(), {autoW, 32})) {  // cancel: the device may have stopped
-    if (a.noiseTake) a.noiseTake.reset();
-    else a.noiseTake.emplace(a.audio.micRate());
+  if (autoShown) {
+    ImGui::SameLine(0, 10);
+    ImGui::SetCursorScreenPos({ImGui::GetCursorScreenPos().x, po.y + 6});
+    ImGui::BeginDisabled(!a.listen);
+    ImGui::PushFont(font(ExtraBold), 12);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, 8});
+    if (ImGui::Button((autoLabel + "###auto").c_str(), {autoW, 32})) {  // cancel: the device may have stopped
+      if (a.noiseTake) a.noiseTake.reset();
+      else a.noiseTake.emplace(a.audio.micRate());
+    }
+    ImGui::PopStyleVar();
+    ImGui::PopFont();
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ImGui::SetTooltip("%s", a.listen ? tr("Stay quiet for a second: sets the noise gate just above the room noise.") : tr("Turn the mic on first: Auto listens to the room for a second."));
   }
-  ImGui::PopStyleVar();
-  ImGui::PopFont();
-  ImGui::EndDisabled();
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ImGui::SetTooltip("%s", a.listen ? tr("Stay quiet for a second: sets the noise gate just above the room noise.") : tr("Turn the mic on first: Auto listens to the room for a second."));
   ImGui::EndGroup();
   if (!a.audio.error.empty()) {
     ImGui::PushStyleColor(ImGuiCol_Text, p.wrong);
@@ -550,6 +578,9 @@ static void moreMenu(App& a) {
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Off: only the metronome plays, so the mic doesn't hear the tune in Play along."));
   toggle(L("Count-in").c_str(), &a.set.countIn);
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("One bar of clicks before Play along and Listen start."));
+  if (ui::narrow()) {  // a phone's transport has no room for the sound button
+    if (ImGui::BeginCombo(L("Sound").c_str(), soundLabel(a).c_str())) { soundList(a); ImGui::EndCombo(); }
+  }
   ImGui::Spacing();
   sectionLabel(tr("MICROPHONE"));
   ImGui::SliderFloat("##tol", &a.set.tolerance, 10, 100, tr("tolerance %.0fc"));
@@ -593,40 +624,56 @@ static void header(App& a, float w) {
   const Palette& p = pal();
   Song& s = *a.song;
   static float rightW = 200;  // the right-hand buttons' width last frame (the Playing on switcher goes there too)
+  const bool under = w - rightW - 16 < 300;  // narrow: the buttons go under the title, wrapping
   const ImVec2 o = ImGui::GetCursorScreenPos();
+  const bool phone = ui::narrow();  // a smaller title, the facts as one line, Techniques as an icon; no Songs link (the tab bar has it)
   ImGui::BeginGroup();
   // Songs › folder
-  ImGui::PushFont(font(ExtraBold), 13);
-  ImGui::PushStyleColor(ImGuiCol_TextLink, p.muted);
-  if (ImGui::TextLink(L("Songs").c_str())) a.page = Screen::Songs;
-  ImGui::PopStyleColor();
-  ImGui::SameLine(0, 4);
-  ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(p.muted), "› %s", tr(s.folder.empty() ? "Unsorted" : s.folder.c_str()));
-  ImGui::PopFont();
-  ImGui::PushFont(font(Black), 30);
-  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::max(200.0f, w - rightW - 16));
+  if (!phone) {
+    ImGui::PushFont(font(ExtraBold), 13);
+    ImGui::PushStyleColor(ImGuiCol_TextLink, p.muted);
+    if (ImGui::TextLink(L("Songs").c_str())) a.page = Screen::Songs;
+    ImGui::PopStyleColor();
+    ImGui::SameLine(0, 4);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(p.muted), "› %s", tr(s.folder.empty() ? "Unsorted" : s.folder.c_str()));
+    ImGui::PopFont();
+  }
+  ImGui::PushFont(font(Black), phone ? 22 : 30);
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + (under ? w : std::max(200.0f, w - rightW - 16)));
   ImGui::TextWrapped("%s", songText(s, s.title).c_str());
   ImGui::PopTextWrapPos();
   ImGui::PopFont();
-  tag(keyName(s.key), p.soft, p.raised);
-  ImGui::SameLine(0, 8);
-  tag(s.meter, p.soft, p.raised);
   static const std::pair<const char*, ImU32 Palette::*> LEVELS[] = {{"Beginner", &Palette::gold}, {"Intermediate", &Palette::info}, {"Advanced", &Palette::octave}};
-  for (auto& [level, c] : LEVELS)
-    if (s.folder == level) ImGui::SameLine(0, 8), tag(tr(level), p.*c, p.raised, "star");
+  if (phone) {
+    ImGui::PushFont(font(ExtraBold), 13);
+    ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
+    ImGui::TextWrapped("%s · %s · %s", keyName(s.key).c_str(), s.meter.c_str(), tr(s.folder.empty() ? "Unsorted" : s.folder.c_str()));
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+  } else {
+    tag(keyName(s.key), p.soft, p.raised);
+    ImGui::SameLine(0, 8);
+    tag(s.meter, p.soft, p.raised);
+    for (auto& [level, c] : LEVELS)
+      if (s.folder == level) ImGui::SameLine(0, 8), tag(tr(level), p.*c, p.raised, "star");
+  }
   ImGui::EndGroup();
   const float bottom = ImGui::GetItemRectMax().y;
   // right: Playing on, Techniques, More
-  ImGui::SetCursorScreenPos({o.x + w - rightW, bottom - ui::touch - 3});
+  ImGui::SetCursorScreenPos(under ? ImVec2(o.x, bottom + 12) : ImVec2(o.x + w - rightW, bottom - ui::touch - 3));
+  auto flow = [&](float bw) {  // beside the last button, or under it when the header is narrower than the row
+    ImGui::SameLine();
+    if (under && ImGui::GetCursorScreenPos().x + bw > o.x + w) ImGui::NewLine();
+  };
   ImGui::BeginGroup();
   instrumentSwitcher(a);
-  ImGui::SameLine();
-  if (secondaryButton(L("Techniques").c_str(), "pencil")) a.showTechniques = !a.showTechniques;
+  flow(phone ? ui::touch : textSize(tr("Techniques"), 15, ExtraBold).x + 23 + ui::touch);  // secondaryButton's width
+  if (phone ? iconButton("##techniques", "pencil", tr("Techniques")) : secondaryButton(L("Techniques").c_str(), "pencil")) a.showTechniques = !a.showTechniques;
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The selected note's techniques and comment: click a note, then edit them in the panel on the right"));
-  ImGui::SameLine();
+  flow(ui::touch);
   if (iconButton("##more", "ellipsis", tr("More: volume, count-in, tolerance, sheet options, reset marks"))) ImGui::OpenPopup("more");
   ImGui::EndGroup();
-  rightW = ImGui::GetItemRectSize().x;
+  if (!under) rightW = ImGui::GetItemRectSize().x;  // under the title it may wrap: keep the one-row width
   ImGui::SetNextWindowPos({o.x + w, ImGui::GetItemRectMax().y + 6}, ImGuiCond_Always, {1, 0});
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16, 16});
   if (ImGui::BeginPopup("more")) { moreMenu(a); ImGui::EndPopup(); }
@@ -696,30 +743,45 @@ static void playNowCard(App& a, const Instrument& me) {
   endCard();
 }
 
+// The hearing chip for the written MIDI heard (fractional): against the note to play when there is one (a voice: any
+// octave), else against the nearest note. Shared by the Hearing card and the narrow windows' coach strip.
+struct Verdict { std::string chip; ImU32 fg, bg; const char* ic; MicNote verdict; bool inTune; };
+static Verdict hearingVerdict(const App& a, const Instrument& me, int want) {
+  const Palette& p = pal();
+  const int m = (int)std::lround(a.heard);
+  const float c = (a.heard - m) * 100;
+  const bool inTune = std::abs(c) <= a.set.tolerance;
+  const MicNote verdict = want ? judgeNote(a.heard, want, a.set.tolerance, me) : inTune ? MicNote::Right : MicNote::Wrong;
+  Verdict v{tr("In tune"), p.goSoft, p.goTint, "check", verdict, inTune};
+  if (verdict == MicNote::Octave) v = {m > want ? tr("Octave too high") : tr("Octave too low"), p.octave, mix(p.panel, p.octave, 0.22f), nullptr, verdict, inTune};
+  else if (verdict != MicNote::Right && (!want || m % 12 == want % 12 || inTune))
+    v = {c > 0 ? tr("A bit sharp") : tr("A bit flat"), p.octave, mix(p.panel, p.octave, 0.22f), nullptr, verdict, inTune};
+  else if (verdict != MicNote::Right) v = {tr("Wrong note"), p.wrong, mix(p.panel, p.wrong, 0.22f), "x", verdict, inTune};
+  return v;
+}
+static float tagW(const std::string& label, const char* ic) { return textSize(label, 13, ExtraBold).x + 20 + (ic ? 18 : 0); }
+
+// The written note under the cursor, 0 = none
+static int wantMidi(const App& a) {
+  return a.cursor >= 0 && a.cursor < (int)a.song->events.size() && a.song->events[a.cursor].kind == Kind::Note ? a.song->events[a.cursor].midi : 0;
+}
+
 static void hearingCard(App& a, const Instrument& me) {
   const Palette& p = pal();
   beginCard("hearing");
   const float w = ImGui::GetContentRegionAvail().x, right = ImGui::GetCursorScreenPos().x + w;
   sectionLabel(tr("HEARING"));
-  const int want = a.cursor >= 0 && a.cursor < (int)a.song->events.size() && a.song->events[a.cursor].kind == Kind::Note ? a.song->events[a.cursor].midi : 0;
+  const int want = wantMidi(a);
   const bool whistle = me.hints && a.set.hints;
   if (a.listen && a.heard > 0) {
     const int m = (int)std::lround(a.heard);
     const float c = (a.heard - m) * 100;
-    const bool inTune = std::abs(c) <= a.set.tolerance;
-    // the chip: against the note to play when there is one (a voice: any octave), else against the nearest note
-    const MicNote verdict = want ? judgeNote(a.heard, want, a.set.tolerance, me) : inTune ? MicNote::Right : MicNote::Wrong;
-    std::string chip = tr("In tune");
-    ImU32 fg = p.goSoft, bg = p.goTint;
-    const char* ic = "check";
-    if (verdict == MicNote::Octave) chip = m > want ? tr("Octave too high") : tr("Octave too low"), fg = p.octave, bg = mix(p.panel, p.octave, 0.22f), ic = nullptr;
-    else if (verdict != MicNote::Right && (!want || m % 12 == want % 12 || inTune))
-      chip = c > 0 ? tr("A bit sharp") : tr("A bit flat"), fg = p.octave, bg = mix(p.panel, p.octave, 0.22f), ic = nullptr;
-    else if (verdict != MicNote::Right) chip = tr("Wrong note"), fg = p.wrong, bg = mix(p.panel, p.wrong, 0.22f), ic = "x";
-    const float chipW = textSize(chip, 13, ExtraBold).x + 20 + (ic ? 18 : 0);
-    ImGui::SameLine(right - chipW - ImGui::GetWindowPos().x);
+    const Verdict v = hearingVerdict(a, me, want);
+    const MicNote verdict = v.verdict;
+    const bool inTune = v.inTune;
+    ImGui::SameLine(right - tagW(v.chip, v.ic) - ImGui::GetWindowPos().x);
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 5);
-    tag(chip, fg, bg, ic);
+    tag(v.chip, v.fg, v.bg, v.ic);
     text(noteLabel(a, m), 28, Black, p.text);
     ImGui::SameLine(0, 8);
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 10);
@@ -771,7 +833,69 @@ static void hearingCard(App& a, const Instrument& me) {
   endCard();
 }
 
-static void coachPanel(App& a, const RunSummary* live) {
+// Narrow windows (ui::stacked()): the coach as one strip above the transport, the Phone mockup's: the note to play,
+// what the mic hears (note, chip, cents bar), the hold-it bar in wait for me, and the run's accuracy.
+static void coachStrip(App& a, const RunSummary* live) {
+  const Palette& p = pal();
+  const Instrument me = myInstrument(a.set);
+  const int k = nowK(a);
+  beginCard("coachStrip");
+  const float w = ImGui::GetContentRegionAvail().x, right = ImGui::GetCursorScreenPos().x + w;
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  // left: PLAY and the note
+  const std::string note = k < (int)a.order.size() ? noteLabel(a, a.song->events[a.order[k]].midi, !(me.hints && a.set.hints)) : "–";
+  const float leftW = std::max({textSize(note, 40, Black).x, textSize(tr("PLAY"), 11, ExtraBold).x, 44.0f});
+  ImGui::BeginGroup();
+  text(tr("PLAY"), 11, ExtraBold, p.muted);
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 6);
+  text(note, 40, Black, p.text);
+  ImGui::EndGroup();
+  // right: the accuracy, "—" until a note is graded
+  const RunSummary* acc = live && live->notes ? live : a.review ? &*a.review : nullptr;
+  const std::string pct = acc ? std::to_string(acc->score) + "%" : "—";
+  const float accW = std::max(textSize(pct, 20, Black).x, textSize(tr("ACCURACY"), 10, ExtraBold).x);
+  ImGui::SetCursorScreenPos({right - textSize(pct, 20, Black).x, o.y + 4});
+  text(pct, 20, Black, acc ? p.goSoft : p.muted);
+  ImGui::SetCursorScreenPos({right - textSize(tr("ACCURACY"), 10, ExtraBold).x, ImGui::GetCursorScreenPos().y});
+  text(tr("ACCURACY"), 10, ExtraBold, p.muted);
+  // middle: hearing
+  const float x0 = o.x + leftW + 16, mw = right - accW - 16 - x0;
+  ImGui::SetCursorScreenPos({x0, o.y + 4});
+  ImGui::BeginGroup();
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + mw);
+  if (a.listen && a.heard > 0) {
+    const int m = (int)std::lround(a.heard);
+    const float c = (a.heard - m) * 100;
+    const Verdict v = hearingVerdict(a, me, wantMidi(a));
+    text(trf("Hearing %s", noteLabel(a, m).c_str()), 15, ExtraBold, p.text);
+    if (ImGui::GetItemRectSize().x + 8 + tagW(v.chip, v.ic) <= mw) ImGui::SameLine(0, 8);
+    tag(v.chip, v.fg, v.bg, v.ic);
+    const ImVec2 b = ImGui::GetCursorScreenPos() + ImVec2(0, 4);
+    ImGui::Dummy({mw, 16});
+    const float h = 10, band = std::min(a.set.tolerance, 50.0f) / 100 * mw, mid = b.x + mw / 2, x = mid + std::clamp(c, -50.0f, 50.0f) / 100 * mw;
+    dl()->AddRectFilled(b, b + ImVec2(mw, h), col(p.line), h / 2);
+    dl()->AddRectFilled({mid - band, b.y}, {mid + band, b.y + h}, col(mix(p.line, p.go, 0.35f)));
+    dl()->AddRectFilled({x - 3, b.y - 3}, {x + 3, b.y + h + 3}, col(v.inTune ? p.goSoft : p.octave), 3);
+  } else {
+    ImGui::PushFont(nullptr, 14);
+    ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
+    ImGui::TextWrapped("%s", !a.listen ? (a.mode == App::Listen ? tr("Listen mode: the mic is off.") : tr("The mic is off. Press Play to start."))
+                             : a.noiseTake ? tr("measuring the room noise: stay quiet...") : tr("listening..."));
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+  }
+  if (a.listen && a.mode == App::Wait && (a.holdK >= 0 || a.waitK < (int)a.order.size())) {  // HOLD IT, as on the Hearing card
+    const int hk = a.holdK >= 0 ? a.holdK : a.waitK;
+    const double written = noteBeats(*a.song, a.order, hk), held = (a.holdK >= 0 ? a.hold.seconds : a.stable) * a.bpm / 60;
+    bar(mw, 8, written > 0 ? float(held / written) : 0, held > written * (1 + HOLD_TOLERANCE) ? p.octave : p.go);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("HOLD IT"));
+  }
+  ImGui::PopTextWrapPos();
+  ImGui::EndGroup();
+  endCard();
+}
+
+static void coachPanel(App& a, const RunSummary* live, bool compact = false) {
   const Palette& p = pal();
   const Instrument me = myInstrument(a.set);
   const float w = ImGui::GetContentRegionAvail().x, right = ImGui::GetCursorScreenPos().x + w;
@@ -787,12 +911,12 @@ static void coachPanel(App& a, const RunSummary* live) {
   if (st.best) text(st.best == 1 ? tr("Best: 1 day") : trf("Best: %d days", st.best), 12, ExtraBold, p.muted);
   ImGui::EndGroup();
   const RunSummary* acc = live && live->notes ? live : a.review ? &*a.review : nullptr;
-  const std::string pct = acc ? std::to_string(acc->score) + "%" : "–";
+  const std::string pct = acc ? std::to_string(acc->score) + "%" : "—";  // muted until a note is graded
   ImGui::SameLine(right - std::max(textSize(pct, 22, Black).x, textSize(tr("ACCURACY"), 11, ExtraBold).x) - ImGui::GetWindowPos().x);
   ImGui::BeginGroup();
   const float gx = ImGui::GetCursorScreenPos().x;
   ImGui::SetCursorScreenPos({right - textSize(pct, 22, Black).x, ImGui::GetCursorScreenPos().y});
-  text(pct, 22, Black, p.goSoft);
+  text(pct, 22, Black, acc ? p.goSoft : p.muted);
   ImGui::SetCursorScreenPos({std::min(gx, right - textSize(tr("ACCURACY"), 11, ExtraBold).x), ImGui::GetCursorScreenPos().y});
   text(tr("ACCURACY"), 11, ExtraBold, p.muted);
   ImGui::EndGroup();
@@ -806,10 +930,12 @@ static void coachPanel(App& a, const RunSummary* live) {
     endCard();
     ImGui::Dummy({0, 4});
   }
-  playNowCard(a, me);
-  ImGui::Dummy({0, 4});
-  hearingCard(a, me);
-  ImGui::Dummy({0, 4});
+  if (!compact) {  // narrow windows show them in the coach strip
+    playNowCard(a, me);
+    ImGui::Dummy({0, 4});
+    hearingCard(a, me);
+    ImGui::Dummy({0, 4});
+  }
   // coach tips from the run so far, else from the last review
   std::vector<TipKind> kinds;
   std::vector<std::string> list = live && live->notes ? coachTips(*a.song, *live, me, 3, &kinds) : a.reviewTips;
@@ -855,7 +981,9 @@ static void reviewModal(App& a) {
   const Palette& p = pal();
   const ImVec2 vp = ImGui::GetMainViewport()->GetCenter();
   ImGui::SetNextWindowPos(vp, ImGuiCond_Always, {0.5f, 0.5f});
-  ImGui::SetNextWindowSize({560, 0});
+  const ImVec2 vs = ImGui::GetMainViewport()->Size;  // fits a phone: narrower, and scrolls when taller than the window
+  ImGui::SetNextWindowSize({std::min(560.0f, vs.x - 24), 0});
+  ImGui::SetNextWindowSizeConstraints({0, 0}, {FLT_MAX, vs.y - 24});
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {28, 28});
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 20);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {10, 14});
@@ -895,6 +1023,8 @@ static void reviewModal(App& a) {
 
   // the score ring and the rows
   beginBox("score");
+  const bool ringAbove = w < 420;  // a phone: the ring over the rows, centred
+  if (ringAbove) ImGui::SetCursorPosX((ImGui::GetWindowWidth() - 108) / 2);
   const ImVec2 c = ImGui::GetCursorScreenPos() + ImVec2(54, 54);
   ImGui::Dummy({108, 108});
   dl()->PathArcTo(c, 48, 0, PI * 2, 64), dl()->PathStroke(col(p.line), ImDrawFlags(0), 12.0f);
@@ -903,7 +1033,7 @@ static void reviewModal(App& a) {
   const ImVec2 ps = textSize(pct, 26, Black), as = textSize(tr("ACCURACY"), 10, ExtraBold);
   dl()->AddText(font(Black), 26, c - ImVec2(ps.x / 2, ps.y / 2 + 6), col(p.text), pct.c_str());
   dl()->AddText(font(ExtraBold), 10, c + ImVec2(-as.x / 2, 12), col(p.muted), tr("ACCURACY"));
-  ImGui::SameLine(0, 18);
+  if (!ringAbove) ImGui::SameLine(0, 18);
   ImGui::BeginGroup();
   const float rowsRight = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 16;
   auto rowLine = [&](const char* ic, const char* txt, ImU32 fg, ImU32 bg, const std::string& label, int n) {
@@ -956,15 +1086,16 @@ static void reviewModal(App& a) {
   // Try again, Practise bar N, Back to songs
   ImGui::Dummy({0, 2});
   const int buttons = hard ? 3 : 2;
-  const float bw = (w - 10 * (buttons - 1)) / buttons, y0 = ImGui::GetCursorPosY() + 5;  // + 5: centred on the primary
+  const bool column = w < 420;  // a phone: one button per row, full width
+  const float bw = column ? w : (w - 10 * (buttons - 1)) / buttons;
+  float y0 = ImGui::GetCursorPosY() + 5;  // + 5: centred on the primary
+  auto next = [&] { if (column) y0 = ImGui::GetCursorPosY(); else ImGui::SameLine(0, 10); ImGui::SetCursorPosY(y0); };
   if (primaryButton(L("Try again").c_str(), "rotate-ccw", bw)) startRun(a), close = true;
   if (hard) {
-    ImGui::SameLine(0, 10);
-    ImGui::SetCursorPosY(y0);
+    next();
     if (secondaryButton((trf("Practise bar %d", hard) + "###hard").c_str(), nullptr, bw)) practiseBar(a, hard), close = true;
   }
-  ImGui::SameLine(0, 10);
-  ImGui::SetCursorPosY(y0);
+  next();
   if (secondaryButton(L("Back to songs").c_str(), "book", bw)) a.page = Screen::Songs, close = true;
   if (close || ImGui::IsKeyPressed(ImGuiKey_Escape)) { a.review.reset(); ImGui::CloseCurrentPopup(); }
   ImGui::EndPopup();
@@ -984,32 +1115,48 @@ void practicePage(App& a) {
   const Original* original = a.originalOf.count(a.current) && a.showOriginal ? &a.originals[a.originalOf[a.current]] : nullptr;
   if (original) sideW = avail.x * 0.45f;  // the original image (#75) takes the side panel, wider to compare
 #endif
-  const float mainW = avail.x - sideW - 24;
-  static float transportH = 90;  // the transport card's height last frame: the score takes the rest
+  // narrow windows: one column; the coach strip sits between the score and the transport, the rest of the coach
+  // (streak, techniques, tips) or the original image under the transport
+  const bool stacked = ui::stacked();
+  const float mainW = stacked ? avail.x : avail.x - sideW - 24;
+  static float transportH = 90, stripH = 0;  // the transport card's and the coach strip's height last frame: the score takes the rest
+  const std::vector<NoteResult> notes = runSoFar(a);
+  const RunSummary live = summarize(s, notes);
   ImGui::BeginGroup();
   header(a, mainW);
   // the whole song fills the height left above the transport; 1 or 3 lines are as tall as their lines, up to that
   // height (then they scroll inside), so the transport stays in view
-  const float scoreH = std::max(240.0f, ImGui::GetContentRegionAvail().y - transportH - 12);
+  const float scoreH = std::max(240.0f, ImGui::GetContentRegionAvail().y - transportH - 12 - (stacked ? stripH : 0));
   if (a.sheetView != 2) ImGui::SetNextWindowSizeConstraints({0, 0}, {FLT_MAX, scoreH});
   ImGui::BeginChild("score", {mainW, a.sheetView == 2 ? scoreH : 0}, a.sheetView == 2 ? 0 : ImGuiChildFlags_AutoResizeY);  // the score draws its own paper
   drawScore(a, s);
   ImGui::EndChild();
   ImGui::Dummy({0, 4});
+  if (stacked) {
+    const float y = ImGui::GetCursorPosY();
+    coachStrip(a, &live);
+    ImGui::Dummy({0, 4});
+    stripH = ImGui::GetCursorPosY() - y + 6;
+  }
   beginCard("transport", {mainW, 0});
   transportBar(a);
   endCard();
   transportH = ImGui::GetItemRectSize().y + 6;  // 6: the card's drop
   ImGui::EndGroup();
-  ImGui::SameLine(0, 24);
-  ImGui::BeginChild("coachColumn", {0, avail.y});
-  const std::vector<NoteResult> notes = runSoFar(a);
-  const RunSummary live = summarize(s, notes);
+  if (stacked) ImGui::Dummy({0, 12});
+  else ImGui::SameLine(0, 24);
 #ifdef __EMSCRIPTEN__
-  if (original) originalPanel(a, *original);
-  else
+  if (original) {  // as tall as the window when it's under the transport
+    ImGui::BeginChild("coachColumn", {0, avail.y});
+    originalPanel(a, *original);
+    ImGui::EndChild();
+  } else
 #endif
+  if (stacked) coachPanel(a, &live, true);  // in the page, which scrolls
+  else {
+    ImGui::BeginChild("coachColumn", {0, avail.y});
     coachPanel(a, &live);
-  ImGui::EndChild();
+    ImGui::EndChild();
+  }
   reviewModal(a);
 }

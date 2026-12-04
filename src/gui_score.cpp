@@ -675,7 +675,7 @@ static void scoreHeader(App& a, const Song& s, float w) {
   elapsed = std::clamp(elapsed, 0.0, total);
 
   ImFont* f = font(ExtraBold);
-  const float fs = 14, h = 44;
+  const float fs = 14;
   const std::string barText = trf("Bar %d of %d", at < 0 ? 1 : std::max(1, pos[at].bar), bars);
   const std::string timeText = clockText(elapsed) + " / " + clockText(total);
   const float bw = f->CalcTextSizeA(fs, FLT_MAX, 0, barText.c_str()).x, tw = f->CalcTextSizeA(fs, FLT_MAX, 0, timeText.c_str()).x;
@@ -683,6 +683,7 @@ static void scoreHeader(App& a, const Song& s, float w) {
   const ImGuiID segKey = ImGui::GetID("sheet view width");
   const float segW = st->GetFloat(segKey, 300);  // the switch's width last frame
   const bool wrap = w - bw - tw - segW - 40 < 60;
+  const float h = wrap ? 28 : 44;  // the text row: as tall as the switch beside it, or lower above it (narrow windows)
   const ImVec2 o = ImGui::GetCursorScreenPos();
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const float cy = o.y + h / 2, right = wrap ? o.x + w : o.x + w - segW - 16;
@@ -697,7 +698,7 @@ static void scoreHeader(App& a, const Song& s, float w) {
   ImGui::SetCursorScreenPos(so);
   segmented("sheet view", a.sheetView, {tr("1 line"), tr("3 lines"), tr("Whole song")});
   st->SetFloat(segKey, ImGui::GetItemRectMax().x + 4 - so.x);  // the last item is the last option; 4: the padding after it
-  ImGui::SetCursorScreenPos({o.x, o.y + (wrap ? 2 * h + 4 : h) + 8});
+  ImGui::SetCursorScreenPos({o.x, o.y + (wrap ? h + 4 + 44 : h) + 8});
 }
 
 // The score on a paper card (both themes): the header row, then one line, three lines or the whole song. Fills the
@@ -719,7 +720,7 @@ void drawScore(App& a, Song& s) {
   ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, alpha(pal().ink, 0.2f));  // a light scrollbar on the paper
   ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, alpha(pal().ink, 0.35f));
   ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, alpha(pal().ink, 0.5f));
-  if (whole) ImGui::BeginChild("sheet", {innerW, std::max(160.0f, o.y + avail.y - drop - padBottom - ImGui::GetCursorScreenPos().y)});
+  if (whole) ImGui::BeginChild("sheet", {innerW, std::max(100.0f, o.y + avail.y - drop - padBottom - ImGui::GetCursorScreenPos().y)});
 
   Page p{a, s};
   p.width = std::min(p.width, innerW);

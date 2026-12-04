@@ -251,12 +251,16 @@ static void songRow(App& a, const std::string& id, const std::string& mine, int 
   dl->AddRectFilled(o, {o.x + w, o.y + h}, on ? p.goTint : hovered ? p.raised : p.panel, ui::radius);
   if (on) dl->AddRect(o + ImVec2(1, 1), {o.x + w - 1, o.y + h - 1}, p.go, ui::radius, 2.0f);
   scoreRing(dl, {o.x + pad + 22, o.y + h / 2}, sp);
+  // narrow rows (#24 phase 2): no last played under 520 px, the fit badge as its icon only under 420 px
   const std::string last = lastPlayed(sp, now), fit = fitShort(m.play);
-  const float lastX = o.x + w - pad - 96, bx = lastX - pad - badgeWidth(fit);
+  const bool showLast = w >= 520, iconOnly = w < 420;
+  const float lastX = showLast ? o.x + w - pad - 96 : o.x + w, bx = lastX - pad - (iconOnly ? 28 : badgeWidth(fit));
   ImFont* fx = font(ExtraBold);
   const ImVec2 ls = fx->CalcTextSizeA(13, FLT_MAX, 0, last.c_str());
-  dl->AddText(fx, 13, {o.x + w - pad - ls.x, o.y + (h - ls.y) / 2}, p.muted, last.c_str());
-  badge(dl, {bx, o.y + (h - 28) / 2}, fit, fitLook(m.play.verdict));
+  if (showLast) dl->AddText(fx, 13, {o.x + w - pad - ls.x, o.y + (h - ls.y) / 2}, p.muted, last.c_str());
+  const FitLook look = fitLook(m.play.verdict);
+  if (iconOnly) dl->AddCircleFilled({bx + 14, o.y + h / 2}, 14, look.bg), drawIcon(dl, look.icon, {bx + 14, o.y + h / 2}, 14, look.ink);
+  else badge(dl, {bx, o.y + (h - 28) / 2}, fit, look);
   std::string facts = keyName(m.key) + " · " + m.meter;
   if (m.tempo) facts += " · " + trf("%d bpm", m.tempo);
   facts += " · " + trf("written for %s", writtenFor(m.in, m.deleted).c_str());
@@ -322,9 +326,10 @@ void instrumentSwitcher(App& a) {
         fits[id] = {n, (int)songs.size()};
       }
   }
-  const float pw = 290;
-  const bool right = o.x + w - pw >= ImGui::GetMainViewport()->Pos.x + ui::rail;  // under the button, right-aligned if there's room
-  ImGui::SetNextWindowPos({right ? o.x + w : o.x, o.y + h + drop + 8}, ImGuiCond_Always, {right ? 1.0f : 0.0f, 0});
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  const float pw = std::min(290.0f, vp->Size.x - 16);  // under the button, right-aligned if there's room; inside the window
+  const bool right = o.x + w - pw >= vp->Pos.x + (ui::narrow() ? 8 : ui::rail);
+  ImGui::SetNextWindowPos({right ? o.x + w : std::min(o.x, vp->Pos.x + vp->Size.x - 8 - pw), o.y + h + drop + 8}, ImGuiCond_Always, {right ? 1.0f : 0.0f, 0});
   ImGui::SetNextWindowSize({pw, 0});
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {6, 6});
   ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 14);
@@ -496,7 +501,7 @@ static void fitBox(const FitLook& look, const std::string& title, const std::str
 
 // The right column: the selected song's level, title, how it fits my instrument, facts, range, scores, notes and the
 // call to action (Practice; Edit and More).
-static void details(App& a, int now) {
+static void details(App& a, int now, bool inlined = false) {
   const Palette& p = pal();
   Song& s = *a.song;
   const Instrument me = myInstrument(a.set);
@@ -624,7 +629,8 @@ static void details(App& a, int now) {
 
   // the call to action at the bottom: start, practise (in the key it fits), open anyway; Edit, More
   const float ctaH = 57 + 6;  // the button and its drop, and a little room so the card doesn't scroll
-  ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY() + 8, ImGui::GetScrollY() + ImGui::GetWindowHeight() - ImGui::GetStyle().WindowPadding.y - ctaH));
+  if (inlined) ImGui::Dummy({0, 4});  // under its row in the list: right after the notes
+  else ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY() + 8, ImGui::GetScrollY() + ImGui::GetWindowHeight() - ImGui::GetStyle().WindowPadding.y - ctaH));
   const std::string cta = play.verdict == Playability::NoFit ? tr("Open anyway")
                         : play.verdict != Playability::OtherKey ? (sp.plays ? tr("Practise") : tr("Start learning"))
                         : play.shift % 12 ? trf("Practise in %s", fitKey(play.key).c_str())
@@ -672,26 +678,28 @@ static void songsHeader(App& a, int total, int fit, const std::string& mine) {
   const float titleH = ImGui::GetItemRectSize().y;
   const std::string add = L("Add a song");
   const float sw = switcherWidth(mine), aw = font(ExtraBold)->CalcTextSizeA(15, FLT_MAX, 0, tr("Add a song")).x + 23 + ui::touch;
-  float search = 280;
-  const float need = sw + search + aw + 20 + 1;  // 1: rounding, or Add a song wraps
+  const float need = sw + 280 + aw + 20 + 1;  // 1: rounding, or Add a song wraps
   ImGui::SameLine(0, 16);
-  if (ImGui::GetContentRegionAvail().x >= need) {
-    ImGui::SetCursorPos({ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - need, top + (titleH - 49) / 2});
-  } else {
-    ImGui::NewLine();
-    search = std::max(160.0f, std::min(search, ImGui::GetContentRegionAvail().x - sw - aw - 21));
-  }
+  // beside the title; else one row under it with a narrower search; else (a phone) Playing on and Add a song, then the search
+  const bool row = ImGui::GetContentRegionAvail().x >= need;
+  if (row) ImGui::SetCursorPos({ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - need, top + (titleH - 49) / 2});
+  else ImGui::NewLine();
+  const float rowSearch = row ? 280 : ImGui::GetContentRegionAvail().x - sw - aw - 21;
+  const bool oneRow = rowSearch >= 160;
+  auto search = [&](float w) {
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {40, 15});
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, p.panel);
+    ImGui::SetNextItemWidth(w);
+    ImGui::InputTextWithHint("##search", tr("Search by title, key or rhythm"), gSearch, sizeof gSearch);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    drawIcon(ImGui::GetWindowDrawList(), "search", ImGui::GetItemRectMin() + ImVec2(21, ImGui::GetItemRectSize().y / 2), 18, p.muted);
+  };
   instrumentSwitcher(a);
-  ImGui::SameLine(0, 10);
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {40, 15});
-  ImGui::PushStyleColor(ImGuiCol_FrameBg, p.panel);
-  ImGui::SetNextItemWidth(search);
-  ImGui::InputTextWithHint("##search", tr("Search by title, key or rhythm"), gSearch, sizeof gSearch);
-  ImGui::PopStyleColor();
-  ImGui::PopStyleVar();
-  drawIcon(ImGui::GetWindowDrawList(), "search", ImGui::GetItemRectMin() + ImVec2(21, ImGui::GetItemRectSize().y / 2), 18, p.muted);
-  flow(aw);
+  if (oneRow) ImGui::SameLine(0, 10), search(std::min(280.0f, rowSearch)), ImGui::SameLine(0, 10);
+  else flow(aw);
   if (secondaryButton(add.c_str(), "plus")) a.page = Screen::Import;
+  if (!oneRow) search(ImGui::GetContentRegionAvail().x);
 }
 
 // Filters: which songs (mine or all), level chips, sort
@@ -745,9 +753,11 @@ void songsPage(App& a) {
   std::sort(folders.begin(), folders.end(), folderBefore);
   if (gLevel && std::find(folders.begin(), folders.end(), *gLevel) == folders.end()) gLevel.reset();
 
+  // narrow windows (ui::stacked()): one column, the selected song's details open under its row
+  const bool stacked = ui::stacked();
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const float asideW = std::clamp(avail.x * 0.3f, 300.0f, 380.0f), gap = 24;
-  ImGui::BeginChild("songsMain", {avail.x - asideW - gap, avail.y - 6}, 0, ImGuiWindowFlags_NoScrollbar);
+  ImGui::BeginChild("songsMain", {stacked ? avail.x : avail.x - asideW - gap, avail.y - 6}, 0, ImGuiWindowFlags_NoScrollbar);
   songsHeader(a, (int)a.ids.size(), fit, mine);
   ImGui::Dummy({0, 4});
   songsFilters(a, (int)a.ids.size(), fit, mine, folders);
@@ -788,6 +798,13 @@ void songsPage(App& a) {
     if (reveal) revealed = a.current;
     songRow(a, shown[i], mine, now, reveal);
     if (a.page != Screen::Songs) break;  // a double-click opened it in Practice
+    if (stacked && a.song && shown[i] == a.current) {
+      beginCard("details", {ImGui::GetContentRegionAvail().x, 0});
+      details(a, now, true);
+      endCard();
+      if (a.page != Screen::Songs) break;  // its button opened it in Practice
+      ImGui::Dummy({0, 4});
+    }
   }
   ImGui::PopStyleVar();
   ImGui::PushTextWrapPos(0);
@@ -803,6 +820,7 @@ void songsPage(App& a) {
   ImGui::PopTextWrapPos();
   ImGui::EndChild();
   ImGui::EndChild();
+  if (stacked) return;
 
   ImGui::SameLine(0, gap);
   beginCard("details", {asideW, avail.y - 6});  // 6: room for the card's drop

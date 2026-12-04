@@ -185,7 +185,7 @@ static void unitCard(App& a, const LessonUnit& u, int unitN, int firstN, int nex
 }
 
 // ---------------- the selected lesson ----------------
-static void lessonPanel(App& a, const LessonInfo& l, int n, int unitN, bool next) {
+static void lessonPanel(App& a, const LessonInfo& l, int n, int unitN, bool next, bool inlined = false) {
   const Palette& p = pal();
   const Song* s = lessonSong(a, l.id);
   const int best = songProgress(a.progress, l.id, a.set.instrument).best, stars = lessonStars(best);
@@ -284,7 +284,8 @@ static void lessonPanel(App& a, const LessonInfo& l, int n, int unitN, bool next
     else ImGui::TextWrapped("%s", trf("%s · slow it down any time on the practice screen", s->meter.c_str()).c_str());
     ImGui::PopStyleColor();
   }
-  ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY() + 14, ImGui::GetWindowHeight() - 20 - 57));
+  if (inlined) ImGui::Dummy({0, 6});  // under its unit: right after the text
+  else ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY() + 14, ImGui::GetWindowHeight() - 20 - 57));
   if (primaryButton(L(stars ? "Practise again" : "Start lesson").c_str(), "play", ImGui::GetContentRegionAvail().x)) practice(a, l.id);
 }
 
@@ -308,13 +309,15 @@ void lessonsPage(App& a) {
   static std::string sel;  // the selected lesson's id
   if (std::none_of(list.begin(), list.end(), [&](auto* l) { return l->id == sel; })) sel = list[next ? next - 1 : 0]->id;
 
+  // narrow windows (ui::stacked()): one column, the selected lesson opens under its unit
+  const bool stacked = ui::stacked();
   const ImVec2 av = ImGui::GetContentRegionAvail();
-  const float panelW = std::clamp(av.x * 0.34f, 300.0f, 380.0f), leftW = av.x - panelW - 16;
+  const float panelW = std::clamp(av.x * 0.34f, 300.0f, 380.0f), leftW = stacked ? av.x : av.x - panelW - 16;
   ImGui::BeginChild("units", {leftW, av.y - 6});
   {  // lessons done, stars earned
     const ImVec2 o = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float w1 = 230, h = 58;
+    const float w1 = std::min(230.0f, ImGui::GetContentRegionAvail().x - 12 - 150), h = 58;  // a phone: both narrower
     dl->AddRectFilled(o, o + ImVec2(w1, h), p.panel, 14);
     text(dl, ExtraBold, 13, o + ImVec2(16, 10), p.text, trf("%d of %d lessons done", doneN, (int)list.size()));
     const std::string pct = std::to_string(doneN * 100 / (int)list.size()) + "%";
@@ -322,21 +325,30 @@ void lessonsPage(App& a) {
     dl->AddRectFilled(o + ImVec2(16, 36), o + ImVec2(w1 - 16, 44), p.line, 4);
     dl->AddRectFilled(o + ImVec2(16, 36), o + ImVec2(16 + (w1 - 32) * doneN / list.size(), 44), p.go, 4);
     const ImVec2 o2 = o + ImVec2(w1 + 12, 0);
-    dl->AddRectFilled(o2, o2 + ImVec2(190, h), p.panel, 14);
+    const float w2 = std::min(190.0f, ImGui::GetContentRegionAvail().x - w1 - 12);
+    dl->AddRectFilled(o2, o2 + ImVec2(w2, h), p.panel, 14);
     drawStars(dl, o2 + ImVec2(30, h / 2), 24, 1, 1);
     text(dl, Black, 18, o2 + ImVec2(54, 10), p.text, trf("%d of %d", starN, (int)list.size() * 3));
     text(dl, ExtraBold, 12, o2 + ImVec2(54, 34), p.muted, tr("stars earned"));
-    ImGui::Dummy({w1 + 12 + 190, h + 14});
+    ImGui::Dummy({w1 + 12 + w2, h + 14});
   }
   int n = 1, unitN = 1, selN = 1, selUnit = 1;
   const LessonInfo* picked = nullptr;
   for (auto& u : course) {
     unitCard(a, u, unitN, n, next, sel);
+    const LessonInfo* here = nullptr;
     for (size_t k = 0; k < u.lessons.size(); k++)
-      if (u.lessons[k].id == sel) picked = &u.lessons[k], selN = n + (int)k, selUnit = unitN;
+      if (u.lessons[k].id == sel) here = picked = &u.lessons[k], selN = n + (int)k, selUnit = unitN;
+    if (stacked && here) {
+      beginCard("lesson", {ImGui::GetContentRegionAvail().x, 0});
+      lessonPanel(a, *here, selN, selUnit, selN == next, true);
+      endCard();
+      ImGui::Dummy({0, 6});
+    }
     n += (int)u.lessons.size(), unitN++;
   }
   ImGui::EndChild();
+  if (stacked) return;
   ImGui::SameLine(0, 16);
   beginCard("lesson", {panelW, av.y - 6});
   if (picked) lessonPanel(a, *picked, selN, selUnit, selN == next);
