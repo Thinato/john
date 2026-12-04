@@ -139,7 +139,7 @@ static const std::pair<const char*, unsigned> ICONS[] = {
   {"sliders-horizontal", 0xe29a}, {"music", 0xe122}, {"play", 0xe13c}, {"square", 0xe167}, {"pause", 0xe12e},
   {"flame", 0xe0d2}, {"search", 0xe151}, {"check", 0xe06c}, {"x", 0xe1b2}, {"chevron-right", 0xe06f},
   {"chevron-down", 0xe06d}, {"star", 0xe176}, {"plus", 0xe13d}, {"pencil", 0xe1f9}, {"trash-2", 0xe18e},
-  {"file-music", 0xe55e}, {"folder", 0xe0d7}, {"image", 0xe0f6}, {"audio-lines", 0xe55a}, {"languages", 0xe0fe},
+  {"lock", 0xe10b}, {"sparkles", 0xe412}, {"file-up", 0xe32a}, {"clock", 0xe087}, {"file-music", 0xe55e}, {"folder", 0xe0d7}, {"image", 0xe0f6}, {"audio-lines", 0xe55a}, {"languages", 0xe0fe},
   {"volume-2", 0xe1ab}, {"sun", 0xe178}, {"moon", 0xe11e}, {"metronome", 0xe6bc}, {"info", 0xe0f9},
   {"triangle-alert", 0xe193}, {"rotate-ccw", 0xe148}, {"headphones", 0xe0f1}, {"list-music", 0xe2e0},
 };

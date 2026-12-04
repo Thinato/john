@@ -6,6 +6,8 @@
 #include <imgui_impl_opengl3.h>
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
+#include <sstream>
 #ifdef __EMSCRIPTEN__
 #include <GLFW/emscripten_glfw3.h>
 #include <emscripten.h>
@@ -103,6 +105,20 @@ static Snap snapSetup(App& a) {
       a.editing = in, a.editingNew = false, a.page = Screen::Settings;  // as Settings' Edit button
       snprintf(a.editName, sizeof a.editName, "%s", in->name.c_str());
     } else fprintf(stderr, "JOHN_SNAPSHOT_OPEN: unknown window or instrument %s\n", w.c_str());
+  }
+  if (auto im = env("JOHN_SNAPSHOT_IMPORT"); !im.empty()) {  // <abc|file|photo|audio>[:<path>]: the Import page's source and its file
+    const std::string src = im.substr(0, im.find(':')), path = im.find(':') == std::string::npos ? "" : im.substr(im.find(':') + 1);
+    a.page = Screen::Import;
+    a.importSrc = src == "file" ? 1 : src == "photo" ? 2 : src == "audio" ? 3 : 0;
+    if (src == "abc") {  // the file's text in the paste box
+      std::ifstream f(path);
+      std::stringstream ss;
+      ss << f.rdbuf();
+      snprintf(a.abcText.data(), a.abcText.size(), "%s", ss.str().c_str());
+    } else if (src == "file") snprintf(a.abcPath, sizeof a.abcPath, "%s", path.c_str());
+#ifndef __EMSCRIPTEN__
+    else if (src == "audio") snprintf(a.importPath, sizeof a.importPath, "%s", path.c_str());
+#endif
   }
   if (auto sec = env("JOHN_SNAPSHOT_SECTION"); !sec.empty()) {  // Settings' section: its word, in list order
     static const char* words[] = {"instruments", "sheet", "sound", "mic", "language", "songs"};
