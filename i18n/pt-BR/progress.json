@@ -1,0 +1,20 @@
+{
+ "Bar %d": "Compasso %d",
+ "Bars %s": "Compassos %s",
+ "Bar %d: that %s came out as %s.": "Compasso %d: aquele %s saiu como %s.",
+ "Finger it %s.": "Dedilhe assim: %s.",
+ "Lift your finger fully off hole %d (counting from the top).": "Levante bem o dedo do furo %d (contando de cima).",
+ "Cover hole %d fully (counting from the top).": "Tampe bem o furo %d (contando de cima).",
+ "Half-cover hole %d (counting from the top).": "Tampe metade do furo %d (contando de cima).",
+ "%s: wrong notes. Play those bars slowly first.": "%s: notas erradas. Toque esses compassos devagar primeiro.",
+ "Bar %d: the %s jumped up an octave. Blow a little softer on low notes.": "Compasso %d: o %s pulou uma oitava acima. Sopre um pouco mais fraco nas notas graves.",
+ "Bar %d: the %s came out an octave low. Blow a little harder for high notes.": "Compasso %d: o %s saiu uma oitava abaixo. Sopre um pouco mais forte nas notas agudas.",
+ "Bar %d: the %s came out an octave high.": "Compasso %d: o %s saiu uma oitava acima.",
+ "Bar %d: the %s came out an octave low.": "Compasso %d: o %s saiu uma oitava abaixo.",
+ "%s: notes in the wrong octave. Gentle air for low notes, faster air for high ones.": "%s: notas na oitava errada. Ar suave nas notas graves, ar mais rápido nas agudas.",
+ "%s: notes came out an octave off.": "%s: notas saíram uma oitava fora.",
+ "%s: some notes weren't heard. Play a little louder or closer to the mic.": "%s: algumas notas não foram ouvidas. Toque um pouco mais forte ou mais perto do microfone.",
+ "%s: you let go of notes early. Keep long notes going for all their beats.": "%s: você soltou notas cedo demais. Sustente as notas longas por todos os tempos delas.",
+ "%s: some notes were held too long. Move on when their beats are up.": "%s: algumas notas foram sustentadas demais. Siga em frente quando os tempos delas acabarem.",
+ "Every note was right. Try it a little faster.": "Todas as notas certas. Tente um pouco mais rápido."
+}
