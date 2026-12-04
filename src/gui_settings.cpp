@@ -1,4 +1,4 @@
-// The Settings window, the custom instrument editor (#85) and Find my range (#87).
+// The Settings page, the custom instrument editor (#85) and Find my range (#87).
 #include "gui.hpp"
 #include <algorithm>
 
@@ -186,7 +186,7 @@ static void customInstruments(App& a) {
     }
     ImGui::PopID();
   }
-  if (ImGui::Button(L("New instrument").c_str())) {
+  if (secondaryButton(L("New instrument").c_str(), "plus")) {
     Instrument in;
     in.name = tr("My instrument");
     in.low = 62, in.high = 86, in.sound = "whistle";  // D4..D6, chromatic: the user narrows it down
@@ -199,15 +199,21 @@ static void customInstruments(App& a) {
   for (auto& w : instrumentWarnings()) ImGui::TextColored({1, 0.5f, 0.4f, 1}, "%s", w.c_str());
 }
 
-// One line per Settings field; App::set is saved by the main loop whenever it changes.
-void settingsWindow(App& a) {
-  if (!a.showSettings) return;
+// One line per Settings field, in a card per section; App::set is saved by the main loop whenever it changes.
+void settingsPage(App& a) {
   Settings& s = a.set;
-  ImGui::SetNextWindowPos({240, 60}, ImGuiCond_FirstUseEver);
-  ImGui::SetNextWindowBgAlpha(1);  // the score would show through
-  if (!ImGui::Begin(L("Settings").c_str(), &a.showSettings, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; }
-  ImGui::PushItemWidth(220);
-  ImGui::SeparatorText(tr("Language"));
+  pageTitle(tr("Settings"));
+  const float w = std::min(ImGui::GetContentRegionAvail().x, 680.0f);
+  int cards = 0;
+  auto section = [&](const char* title) {  // ends the previous card
+    if (cards) { ImGui::PopItemWidth(); endCard(); ImGui::Dummy({0, ui::grid * 2}); }
+    beginCard(("section" + std::to_string(cards++)).c_str(), {w, 0});
+    ImGui::PushItemWidth(240);  // per window: each card has its own
+    ImGui::PushFont(font(Black), 18);
+    ImGui::TextUnformatted(title);
+    ImGui::PopFont();
+  };
+  section(tr("Language"));
   static const auto langs = languages();  // the i18n/ files
   auto langName = [&](const std::string& code) -> std::string {
     if (code.empty()) return tr("Automatic (system language)");
@@ -220,9 +226,9 @@ void settingsWindow(App& a) {
     for (auto& c : codes) if (ImGui::Selectable(langName(c).c_str(), c == s.language)) s.language = c;
     ImGui::EndCombo();
   }
-  ImGui::Checkbox(L("Note names as Do Re Mi").c_str(), &s.solfege);
-  if (!a.english) ImGui::Checkbox(L("Keys as Do Re Mi").c_str(), &s.solfegeKeys);  // English keys are always letters
-  ImGui::SeparatorText(tr("My instrument"));
+  toggle(L("Note names as Do Re Mi").c_str(), &s.solfege);
+  if (!a.english) toggle(L("Keys as Do Re Mi").c_str(), &s.solfegeKeys);  // English keys are always letters
+  section(tr("My instrument"));
   instrumentCombo(L("Instrument").c_str(), s.instrument, nullptr, s.whistle);
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The instrument you play: the song list shows the songs that fit it, and new songs are made for it"));
   if (myInstrument(s).voice) {  // the button and its tooltip together: otherwise the tooltip lands on the combo above
@@ -243,28 +249,32 @@ void settingsWindow(App& a) {
     ImGui::EndCombo();
   }
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Your harmonica's key, used when a song is switched to harmonica or imported for it"));
-  ImGui::SeparatorText(tr("Custom instruments"));
+  section(tr("Custom instruments"));
   customInstruments(a);
-  ImGui::SeparatorText(tr("Sheet"));
-  ImGui::Checkbox(L("Instrument hints (whistle fingerings)").c_str(), &s.hints);
-  ImGui::Checkbox(L("Show all marks").c_str(), &s.allMarks);
+  section(tr("Sheet"));
+  toggle(L("Instrument hints (whistle fingerings)").c_str(), &s.hints);
+  toggle(L("Show all marks").c_str(), &s.allMarks);
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Show every technique mark of the song, also those your instrument doesn't play"));
-  ImGui::Checkbox(L("Show lyrics").c_str(), &s.lyrics);
+  toggle(L("Show lyrics").c_str(), &s.lyrics);
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Show the song's words under the notes"));
   ImGui::SliderFloat(L("Zoom").c_str(), &s.zoom, 6, 16, "%.0f");
-  ImGui::Checkbox(L("Light theme").c_str(), &s.light);
-  ImGui::SeparatorText(tr("Playback"));
+  int theme = s.light;
+  if (segmented("theme", theme, {tr("Dark"), tr("Light")})) s.light = theme;
+  ImGui::SameLine();
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ui::touch - ImGui::GetTextLineHeight()) / 2);  // segmented() is 44 px tall
+  ImGui::TextUnformatted(tr("Theme"));
+  section(tr("Playback"));
   ImGui::SliderInt(L("Tempo for songs without one").c_str(), &s.tempo, 40, 220);
-  ImGui::Checkbox(L("Count-in bar before playing").c_str(), &s.countIn);
-  ImGui::Checkbox(L("Metronome").c_str(), &s.metronome);
+  toggle(L("Count-in bar before playing").c_str(), &s.countIn);
+  toggle(L("Metronome").c_str(), &s.metronome);
   ImGui::SliderFloat(L("Volume").c_str(), &s.volume, 0, 1, "%.1f");
   instrumentCombo(L("Sound").c_str(), s.sound, tr("My instrument"), "D", SOUNDS);
-  ImGui::SeparatorText(tr("Microphone"));
+  section(tr("Microphone"));
   ImGui::SliderFloat(L("Tolerance (cents)").c_str(), &s.tolerance, 10, 100, "%.0f");
   ImGui::SliderFloat(L("Noise gate").c_str(), &s.gate, 0.001f, 0.1f, "%.3f", ImGuiSliderFlags_Logarithmic);
   ImGui::SliderFloat(L("Latency (ms)").c_str(), &s.latencyMs, 0, 300, "%.0f");
   ImGui::PopItemWidth();
-  ImGui::End();
+  endCard();
 }
 
 // A small treble staff with one note (Find my range), written as the voice reads it: a voice that sounds an octave

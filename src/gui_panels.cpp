@@ -1,5 +1,5 @@
-// The main window: the song list, the song area (transport, score, details panel) and the open song (open, poll,
-// editSong). Reloads automatically when the agent (john-mcp) changes a song.
+// The Songs page (the song list and the song's details), the selected note's panel and legend (shown on Practice) and the
+// open song (open, poll, editSong). Reloads automatically when the agent (john-mcp) changes a song.
 #include "gui.hpp"
 #include <algorithm>
 #ifdef __EMSCRIPTEN__
@@ -20,6 +20,11 @@ static std::string fitBadge(const Playability& p) {
 }
 
 fs::path songPath(const std::string& id) { return dataDir() / "songs" / (id + ".json"); }
+
+void practice(App& a, const std::string& id) {
+  if (id != a.current || !a.song) { a.sel = -1; open(a, id); }
+  a.page = Screen::Practice;
+}
 
 void open(App& a, const std::string& id) {
   if (id != a.current) a.sel = -1;
@@ -94,17 +99,19 @@ void poll(App& a) {
 }
 
 // ---------------- panels ----------------
+// The open song on the Songs page: Practice, its folder, instrument and key, and its notes.
 static void detailsPanel(App& a) {
   Song& s = *a.song;
-  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.4f);
+  ImGui::PushFont(font(Black), 24);
   ImGui::TextWrapped("%s", songText(s, s.title).c_str());
   ImGui::PopFont();
   const Instrument inst = instrumentOf(s), me = myInstrument(a.set);  // written for vs what I play (#90)
-  const bool whistle = me.hints && a.set.hints;
   const std::string written = writtenFor(inst, deletedName(s));
   ImGui::TextDisabled("%s  |  %s  |  %s%s", keyName(s.key).c_str(), s.meter.c_str(), written.c_str(),
                       s.tempo ? ("  |  " + std::to_string(s.tempo) + " bpm").c_str() : "");
   if (!s.source.empty()) ImGui::TextWrapped(tr("Source: %s"), s.source.c_str());
+  if (primaryButton(L("Practice").c_str(), "play")) a.page = Screen::Practice;
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Open the sheet to play along (or double-click the song)"));
   std::vector<std::string> choices = FOLDERS;
   if (!s.folder.empty() && std::find(choices.begin(), choices.end(), s.folder) == choices.end()) choices.push_back(s.folder);
   choices.push_back("");
@@ -195,8 +202,14 @@ static void detailsPanel(App& a) {
       ImGui::SetTooltip("%s", tr("1st position plays in the harmonica's key. 2nd position (cross harp), a fifth above, is the usual choice for blues and folk."));
   }
   if (!s.notes.empty()) { ImGui::Separator(); ImGui::TextWrapped("%s", songText(s, s.notes).c_str()); }
-  ImGui::Separator();
+}
 
+// Practice's side panel: the selected note (techniques, comment), then the legend.
+void noteDetails(App& a) {
+  Song& s = *a.song;
+  const Instrument me = myInstrument(a.set);
+  const bool whistle = me.hints && a.set.hints;
+  const std::string written = writtenFor(instrumentOf(s), deletedName(s));
   if (a.sel >= 0 && a.sel < (int)s.events.size() && s.events[a.sel].kind == Kind::Note) {
     Event& e = s.events[a.sel];
     ImGui::Text(tr("Note #%d: %s, %s"), a.sel, noteName(spell(s.key, e.midi)).c_str(), durationName(e).c_str());
@@ -217,7 +230,11 @@ static void detailsPanel(App& a) {
     // unchanged box = the translation it was filled with: don't overwrite the English with it
     if (ImGui::Button(L("Save comment").c_str()) && a.comment != songText(s, e.comment))
       editSelected(a, [&](Event& n) { n.comment = a.comment; });
-  } else ImGui::TextDisabled("%s", tr("Click a note to see and edit its techniques."));
+  } else {
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextDisabled("%s", tr("Click a note to see and edit its techniques."));
+    ImGui::PopTextWrapPos();
+  }
 
   ImGui::Separator();
   if (ImGui::CollapsingHeader(L("Legend").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -247,11 +264,10 @@ static void detailsPanel(App& a) {
   }
 }
 
-// The left column: the songs by folder (those that fit my instrument, #84), the sheet toggles and the window buttons.
-// Returns the image a song was read from (#75, web) when it replaces the details panel, else null.
-const Original* songList(App& a) {
-  ImGui::BeginChild("songs", {220, 0}, ImGuiChildFlags_Borders);
-  ImGui::TextDisabled("%s", tr("SONGS"));
+// The Songs page's left column: the songs by folder (those that fit my instrument, #84). A click shows the song's
+// details, a double-click opens it in Practice.
+static void songList(App& a) {
+  sectionLabel(tr("SONGS"));
   // Playable on my instrument (#84): songs are melodies; show those that fit the Settings instrument, in any key
   const std::string mine = instName(myInstrument(a.set)), playable = trf("Playable on my %s", mine.c_str());
   ImGui::SetNextItemWidth(-FLT_MIN);
@@ -272,7 +288,10 @@ const Original* songList(App& a) {
       std::string tag = fitBadge(m.play);  // after the title: the key it fits my instrument in
       if (m.play.verdict == Playability::NoFit) tag = tr("doesn't fit");  // only in All songs
       float x = ImGui::GetCursorPosX();
-      if (ImGui::Selectable((m.title + "##" + id).c_str(), id == a.current)) { a.sel = -1; open(a, id); }
+      if (ImGui::Selectable((m.title + "##" + id).c_str(), id == a.current, ImGuiSelectableFlags_AllowDoubleClick)) {
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) practice(a, id);
+        else if (id != a.current) { a.sel = -1; open(a, id); }
+      }
       if (ImGui::IsItemHovered()) {  // long titles get clipped
         std::string fit = m.play.verdict == Playability::AsWritten ? trf("Fits your %s as written", mine.c_str())
                         : m.play.verdict == Playability::OtherKey  ? trf("Fits your %s transposed (%s): open it to transpose in one click", mine.c_str(), tag.c_str())
@@ -288,7 +307,7 @@ const Original* songList(App& a) {
     ImGui::TreePop();
   }
 #ifdef __EMSCRIPTEN__  // no agent on the web: point to the desktop app instead
-  if (a.ids.empty()) ImGui::TextWrapped("%s", tr("No songs yet. Add one with Import song below."));
+  if (a.ids.empty()) ImGui::TextWrapped("%s", tr("No songs yet. Add one on the Import page."));
 #else
   if (a.ids.empty()) ImGui::TextWrapped("%s", tr("No songs yet. Ask the agent to import one via the john MCP server."));
 #endif
@@ -298,72 +317,22 @@ const Original* songList(App& a) {
   if (ImGui::TextLink(L("Get the desktop app").c_str())) emscripten_run_script("window.open('https://github.com/Thinato/john/releases', '_blank')");
   ImGui::TextWrapped("%s", tr("Adds the AI agent (MCP), audio transcription and songs on disk."));
 #else
-  ImGui::Checkbox(L("Follow agent").c_str(), &a.follow);
+  toggle(L("Follow agent").c_str(), &a.follow);
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Switch to a song as soon as the agent changes it"));
-#endif
-  const bool noHints = !myInstrument(a.set).hints;  // only the whistle has hints so far
-  ImGui::BeginDisabled(noHints);
-  bool shown = a.set.hints && !noHints;  // unticked while disabled; a.set.hints keeps the choice for a whistle
-  if (ImGui::Checkbox(L("Instrument hints").c_str(), &shown) && !noHints) a.set.hints = shown;
-  ImGui::EndDisabled();
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-    if (noHints) ImGui::SetTooltip(tr("No hints for the %s yet"), instName(myInstrument(a.set)).c_str());
-    else ImGui::SetTooltip("%s", tr("Show fingering charts and fingerings for the notes"));
-  }
-  ImGui::SliderFloat(L("Zoom").c_str(), &a.set.zoom, 6, 16, "%.0f");
-#ifdef __EMSCRIPTEN__
-  const Original* original = a.originalOf.count(a.current) ? &a.originals[a.originalOf[a.current]] : nullptr;
-  if (original) ImGui::Checkbox(L("Show the original image").c_str(), &a.showOriginal);
-  if (original && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The image this song was read from, next to the sheet"));
-  if (!a.showOriginal) original = nullptr;
-#endif
-  if (ImGui::Button(L("Import song").c_str())) a.showAbc = !a.showAbc;
-#ifdef __EMSCRIPTEN__
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Add songs from ABC notation, MusicXML, or a photo, scan or PDF of sheet music"));
-#else
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Add songs from ABC notation or MusicXML: paste ABC or open a file"));
-#endif
-  if (ImGui::Button(L("Settings").c_str())) a.showSettings = !a.showSettings;
-#ifndef __EMSCRIPTEN__  // the web keeps songs in the browser (IndexedDB) and has no transcription
-  ImGui::SameLine();
-  if (ImGui::Button(L("Import audio").c_str())) {
-    if (a.showImport) a.showImport = false;
-    else openImport(a);
-  }
-  ImGui::TextDisabled("%s", tr("Data folder:"));
+  ImGui::TextDisabled("%s", tr("Data folder:"));  // the web keeps songs in the browser (IndexedDB)
   ImGui::TextWrapped("%s", dataDir().string().c_str());
-#endif
-  ImGui::EndChild();
-#ifdef __EMSCRIPTEN__
-  return original;
-#else
-  return nullptr;
 #endif
 }
 
-// Next to the song list: the transport bar and the score, then the details panel (or the original image, web).
-void songArea(App& a, const Original* original) {
-  if (a.song) {
-    float detailsW = 340;
-#ifdef __EMSCRIPTEN__
-    if (original) detailsW = ImGui::GetContentRegionAvail().x * 0.45f;  // the original takes the details panel's place
-#endif
-    float scoreW = ImGui::GetContentRegionAvail().x - detailsW - 8;
-    ImGui::BeginGroup();
-    ImGui::BeginChild("transport", {scoreW, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
-    transportBar(a);
-    ImGui::EndChild();
-    ImGui::BeginChild("score", {scoreW, 0}, ImGuiChildFlags_Borders);
-    drawScore(a, *a.song);
-    ImGui::EndChild();
-    ImGui::EndGroup();
-    ImGui::SameLine();
-    ImGui::BeginChild("details", {0, 0}, ImGuiChildFlags_Borders);
-#ifdef __EMSCRIPTEN__
-    if (original) originalPanel(a, *original);
-    else
-#endif
-      detailsPanel(a);
-    ImGui::EndChild();
-  }
+void songsPage(App& a) {
+  pageTitle(tr("Songs"));
+  const ImVec2 avail = ImGui::GetContentRegionAvail();
+  beginCard("songList", {std::clamp(avail.x * 0.4f, 240.0f, 360.0f), avail.y - 6});  // 6: room for the card's drop
+  songList(a);
+  endCard();
+  ImGui::SameLine(0, 16);
+  beginCard("details", {0, avail.y - 6});
+  if (a.song) detailsPanel(a);
+  else ImGui::TextWrapped("%s", tr("Pick a song on the left to see it here."));
+  endCard();
 }

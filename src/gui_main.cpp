@@ -57,15 +57,6 @@ std::string instName(const std::string& id, const std::string& whistle, const st
   return in ? instName(*in) : id;
 }
 
-// The text font and Bravura: from the release package, else the build folder. gMusic stays null without Bravura.
-static void loadFonts(ImGuiIO& io) {
-  std::string textFont = bundled("fonts/NotoSans-Regular.ttf", JOHN_TEXT_FONT).string();  // release package, else build dir
-  std::string musicFont = bundled("fonts/Bravura.otf", JOHN_FONT).string();
-  if (fs::exists(textFont)) gText = io.Fonts->AddFontFromFileTTF(textFont.c_str(), 16.0f);
-  if (!gText) gText = io.Fonts->AddFontDefault();
-  if (fs::exists(musicFont)) gMusic = io.Fonts->AddFontFromFileTTF(musicFont.c_str(), 36.0f);
-}
-
 // JOHN_SNAPSHOT (dev aid): the frame just rendered, as an uncompressed 32-bit .tga.
 static void writeSnapshot(const char* snapshot, int w, int h) {
   std::vector<unsigned char> px((size_t)w * h * 4);
@@ -79,6 +70,9 @@ static void writeSnapshot(const char* snapshot, int w, int h) {
 // JOHN_SNAPSHOT_* (dev aid, read once and only with JOHN_SNAPSHOT): the state to snapshot, set without clicking.
 // How to snapshot each window: kb/notes/gui-snapshot-convert-full-image.md, scripts/snap.sh.
 struct Snap { int frames = 5, cursor = -1; std::vector<float> mic, level; };
+
+// JOHN_SNAPSHOT_PAGE's words, in Screen order
+static const char* PAGES[] = {"home", "songs", "practice", "lessons", "import", "settings"};
 
 static Snap snapSetup(App& a) {
   auto env = [](const char* k) { const char* v = std::getenv(k); return std::string(v ? v : ""); };
@@ -96,16 +90,16 @@ static Snap snapSetup(App& a) {
   sn.frames = std::max(1, num("JOHN_SNAPSHOT_FRAMES", 5));
   sn.cursor = num("JOHN_SNAPSHOT_CURSOR", -1);
   a.snapHover = num("JOHN_SNAPSHOT_HOVER", -1);
-  if (auto id = env("JOHN_SNAPSHOT_SONG"); !id.empty()) { a.follow = false; open(a, id); }
-  for (auto& w : list(env("JOHN_SNAPSHOT_OPEN"))) {
-    if (w == "settings") a.showSettings = true;
-    else if (w == "range-test") a.showRange = true, a.rangeFrom = myInstrument(a.set);
-    else if (w == "import") a.showAbc = true;
+  if (auto id = env("JOHN_SNAPSHOT_SONG"); !id.empty()) { a.follow = false; open(a, id); a.page = Screen::Practice; }
+  for (auto& w : list(env("JOHN_SNAPSHOT_OPEN"))) {  // the windows that became pages open their page
+    if (w == "settings") a.page = Screen::Settings;
+    else if (w == "range-test") a.showRange = true, a.rangeFrom = myInstrument(a.set), a.page = Screen::Settings;
+    else if (w == "import") a.page = Screen::Import;
 #ifndef __EMSCRIPTEN__
     else if (w == "import-audio") openImport(a);
 #endif
     else if (auto in = w.rfind("instrument-editor:", 0) == 0 ? findInstrument(w.substr(18)) : std::nullopt) {
-      a.editing = in, a.editingNew = false;  // as Settings' Edit button
+      a.editing = in, a.editingNew = false, a.page = Screen::Settings;  // as Settings' Edit button
       snprintf(a.editName, sizeof a.editName, "%s", in->name.c_str());
     } else fprintf(stderr, "JOHN_SNAPSHOT_OPEN: unknown window or instrument %s\n", w.c_str());
   }
@@ -115,6 +109,12 @@ static Snap snapSetup(App& a) {
   else if (!sn.mic.empty()) a.listen = true, a.mode = App::PlayAlong;  // never opens the mic: snapFrame() fills in what it heard
   for (auto& v : list(env("JOHN_SNAPSHOT_LEVEL"))) sn.level.push_back(std::strtof(v.c_str(), nullptr));
   if (!sn.level.empty()) a.listen = true;  // the meter, without opening the mic
+  if (a.listen && !a.showRange) a.page = Screen::Practice;  // the transport shows the mic
+  if (auto pg = env("JOHN_SNAPSHOT_PAGE"); !pg.empty()) {
+    auto it = std::find(std::begin(PAGES), std::end(PAGES), pg);
+    if (it != std::end(PAGES)) a.page = Screen(it - std::begin(PAGES));
+    else fprintf(stderr, "JOHN_SNAPSHOT_PAGE: unknown page %s\n", pg.c_str());
+  }
   return sn;
 }
 
@@ -176,9 +176,8 @@ int main() {
   ImGui::CreateContext();
   ImGuiIO& io = ImGui::GetIO();
   io.IniFilename = nullptr;
-  ImGui::StyleColorsDark();
   ImGui::GetStyle().FontSizeBase = 16.0f;
-  loadFonts(io);
+  loadFonts();
   const char* snapshot = std::getenv("JOHN_SNAPSHOT");  // dev aid: write the window to a .tga after a few frames and exit
   ImGui_ImplGlfw_InitForOpenGL(win, !snapshot);  // a snapshot ignores the real mouse and keyboard: same image every run
 #ifdef __EMSCRIPTEN__
@@ -197,7 +196,7 @@ int main() {
   std::string lang = a.set.language;  // language currently applied
   applyLanguage(lang);
   const Snap sn = snapshot ? snapSetup(a) : Snap{};
-  bool light = false;  // theme currently applied
+  int light = -1;  // theme currently applied
   int frame = 0;
   auto step = [&]() -> bool {  // one frame; false = stop
     if (gMusic && frame == 1) {  // measure a notehead (1.18 staff spaces = 0.295 em) once the font is usable
@@ -216,7 +215,7 @@ int main() {
     try { poll(a); } catch (const std::exception&) {}  // e.g. data folder briefly unavailable; retry next poll
     practiceUpdate(a, io.DeltaTime);
     if (snapshot) snapFrame(a, sn), snapLevel(a, sn);
-    if (a.set.light != light) { light = a.set.light; light ? ImGui::StyleColorsLight() : ImGui::StyleColorsDark(); }
+    if (a.set.light != light) applyTheme(light = a.set.light);
     if (!a.busy) {  // the transcription thread reads them (tr(), keyName())
       if (a.set.language != lang) applyLanguage(lang = a.set.language);
       setSolfege(a.set.solfege, a.set.solfegeKeys);
@@ -224,20 +223,30 @@ int main() {
     a.audio.metronome = a.set.metronome;
     a.audio.volume = a.set.volume;
 
+    importPoll(a);  // may switch to the Import page (a dropped file) or to Practice (a finished transcription)
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize(io.DisplaySize);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
     ImGui::Begin("main", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBringToFrontOnFocus);
-    const Original* original = songList(a);
-    ImGui::SameLine();
-    songArea(a, original);
+    ImGui::PopStyleVar(2);
+    rail(a);
+    ImGui::SameLine(0, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {32, 24});
+    ImGui::BeginChild(PAGES[(int)a.page], {0, 0}, ImGuiChildFlags_AlwaysUseWindowPadding);  // one scroll position per page
+    ImGui::PopStyleVar();
+    switch (a.page) {
+      case Screen::Home: homePage(a); break;
+      case Screen::Songs: songsPage(a); break;
+      case Screen::Practice: practicePage(a); break;
+      case Screen::Lessons: lessonsPage(a); break;
+      case Screen::Import: importPage(a); break;
+      case Screen::Settings: settingsPage(a); break;
+    }
+    ImGui::EndChild();
     ImGui::End();
-    settingsWindow(a);
     instrumentEditor(a);
     rangeWindow(a);
-    abcWindow(a);  // before importWindow: takes dropped ABC and MusicXML files
-#ifndef __EMSCRIPTEN__
-    importWindow(a);
-#endif
     if (a.set != a.saved && !ImGui::IsAnyItemActive()) {  // save on change, once a slider drag ends
       a.saved = a.set;
       try { saveSettings(a.set); } catch (const std::exception&) {}
@@ -247,7 +256,8 @@ int main() {
     int w, h;
     glfwGetFramebufferSize(win, &w, &h);
     glViewport(0, 0, w, h);
-    glClearColor(0.1f, 0.1f, 0.1f, 1);
+    const ImVec4 bg = ImGui::ColorConvertU32ToFloat4(pal().ground);
+    glClearColor(bg.x, bg.y, bg.z, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
     if (snapshot && frame == sn.frames) {

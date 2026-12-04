@@ -33,8 +33,6 @@
  "unclear in the recording, check by ear": "pouco claro na gravação, confira de ouvido",
 
  "Import song": "Importar música",
- "Add songs from ABC notation or MusicXML: paste ABC or open a file": "Adiciona músicas em notação ABC ou MusicXML: cole o ABC ou abra um arquivo",
- "Add songs from ABC notation, MusicXML, or a photo, scan or PDF of sheet music": "Adiciona músicas em notação ABC, MusicXML, ou de uma foto, digitalização ou PDF de partitura",
  "Find tunes on thesession.org or abcnotation.com, copy the ABC and paste it here.": "Encontre músicas em thesession.org ou abcnotation.com, copie o ABC e cole aqui.",
  "Import": "Importar",
  "Open a file...": "Abrir um arquivo...",
@@ -70,5 +68,6 @@
  "ORIGINAL": "ORIGINAL",
  "Compare the sheet with the image it was read from: the reader can miss or misread notes, more often in photos and handwriting.": "Compare a partitura com a imagem de onde ela foi lida: o leitor pode perder ou ler notas erradas, mais ainda em fotos e partituras escritas à mão.",
  "Show the original image": "Mostrar a imagem original",
- "The image this song was read from, next to the sheet": "A imagem de onde esta música foi lida, ao lado da partitura"
+ "The image this song was read from, next to the sheet": "A imagem de onde esta música foi lida, ao lado da partitura",
+ "Add songs from sheet music or a recording.": "Adicione músicas de partituras ou de uma gravação."
 }

@@ -1,5 +1,5 @@
-// Import song (paste ABC, open ABC or MusicXML; images and PDFs through the web's music reader, #75) and Import audio
-// (desktop: transcription on a worker thread).
+// The Import page: Import song (paste ABC, open ABC or MusicXML; images and PDFs through the web's music reader, #75)
+// and Import audio (desktop: transcription on a worker thread). importPoll() runs every frame, on any page.
 #include "gui.hpp"
 #include <cstdlib>
 #include <cstring>
@@ -13,15 +13,15 @@
 std::string gDropped;  // a file dropped on the window (GLFW drop callback), for Import audio
 
 void openImport(App& a) {
-  a.showImport = true;
+  a.page = Screen::Import;
   a.importError.clear();
   a.importNote.clear();
   if (!a.busy) a.importInst = myInstrument(a.set).id;  // default from Settings (the D whistle if mine is missing)
 }
 
 // Import audio: transcribe a recording into a new song. importAudio() runs on a worker thread so the GUI never
-// blocks; the main loop polls the future and opens the song when it is ready.
-void importWindow(App& a) {
+// blocks; the main loop polls the future and opens the song in Practice when it is ready.
+static void audioPoll(App& a) {
   if (!gDropped.empty()) {
     snprintf(a.importPath, sizeof a.importPath, "%s", gDropped.c_str());
     gDropped.clear();
@@ -35,15 +35,15 @@ void importWindow(App& a) {
       std::istringstream notes(s.notes);  // with separation the window stays open to say whether Demucs ran
       for (std::string l; std::getline(notes, l);)
         if (l.rfind("separation:", 0) == 0) a.importNote = l;
-      a.showImport = !a.importNote.empty();
+      if (a.importNote.empty()) a.page = Screen::Practice;
     } catch (const std::exception& e) {
       a.importError = trf("Couldn't transcribe this file: %s", e.what());
     }
   }
-  if (!a.showImport) return;
-  ImGui::SetNextWindowPos({260, 80}, ImGuiCond_FirstUseEver);
-  ImGui::SetNextWindowBgAlpha(1);
-  if (!ImGui::Begin(L("Import audio").c_str(), &a.showImport, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; }
+}
+
+static void audioSection(App& a) {
+  if (a.importInst.empty()) a.importInst = myInstrument(a.set).id;  // the page opened from the rail, not openImport()
   ImGui::TextUnformatted(tr("Drop an audio file (mp3, wav or flac) on the John window, or paste its path."));
   ImGui::BeginDisabled(a.busy);
   ImGui::PushItemWidth(320);
@@ -113,7 +113,6 @@ void importWindow(App& a) {
     ImGui::TextUnformatted(a.importNote.c_str());
     ImGui::PopTextWrapPos();
   }
-  ImGui::End();
 }
 #endif
 
@@ -247,9 +246,8 @@ static void importFile(App& a) {
 }
 #endif
 
-// Import song: paste ABC, or open an ABC or MusicXML file (web: browser file picker; desktop: a path, or drop the file on
-// the window).
-void abcWindow(App& a) {
+// Files picked on the web (and what the image reader read), or an ABC or MusicXML file dropped on the desktop window.
+static void songPoll(App& a) {
 #ifdef __EMSCRIPTEN__
   std::error_code ec;
   std::vector<fs::path> picked;
@@ -283,16 +281,21 @@ void abcWindow(App& a) {
     if (ext == ".abc" || ext == ".musicxml" || ext == ".xml" || ext == ".mxl") {
       snprintf(a.abcPath, sizeof a.abcPath, "%s", gDropped.c_str());
       gDropped.clear();
-      a.showAbc = true;
+      a.page = Screen::Import;
       importFile(a);
     }
   }
 #endif
-  if (!a.showAbc) return;
-  ImGui::SetNextWindowPos({280, 100}, ImGuiCond_FirstUseEver);
-  ImGui::SetNextWindowBgAlpha(1);
-  if (!ImGui::Begin(L("Import song").c_str(), &a.showAbc, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; }
-  const float w = ImGui::GetFontSize() * 32;
+}
+
+// Import song: paste ABC, or open an ABC or MusicXML file (web: browser file picker; desktop: a path, or drop the file on
+// the window).
+static void songSection(App& a) {
+#ifdef __EMSCRIPTEN__
+  json omr = json::parse(std::unique_ptr<char, decltype(&free)>(omrState(), free).get());
+  const std::string stage = omr.value("stage", "idle");
+#endif
+  const float w = std::min(ImGui::GetFontSize() * 32, ImGui::GetContentRegionAvail().x);
   // the instrument every import from this window is for; names as in the details panel (instName, keyLabel)
   const Song like = importLike(a);
   const Instrument as = instrumentOf(like);
@@ -355,10 +358,38 @@ void abcWindow(App& a) {
   if (!a.abcError.empty()) ImGui::TextColored({1, 0.4f, 0.4f, 1}, "%s", a.abcError.c_str());
   if (!a.abcResult.empty()) ImGui::TextUnformatted(a.abcResult.c_str());
   ImGui::PopTextWrapPos();
+  if (!a.abcResult.empty() && a.song && primaryButton(L("Practice").c_str(), "play")) a.page = Screen::Practice;
 #ifdef __EMSCRIPTEN__
   if (ImGui::TextLink(L("Licences of the music reader").c_str())) emscripten_run_script("window.open('omr/NOTICE.txt', '_blank')");
 #endif
-  ImGui::End();
+}
+
+void importPoll(App& a) {
+  songPoll(a);  // first: it takes dropped ABC and MusicXML files and leaves the rest for Import audio
+#ifndef __EMSCRIPTEN__
+  audioPoll(a);
+#endif
+}
+
+void importPage(App& a) {
+  pageTitle(tr("Import"), tr("Add songs from sheet music or a recording."));
+  const float w = std::min(ImGui::GetContentRegionAvail().x, 760.0f);
+  auto title = [](const char* t) {
+    ImGui::PushFont(font(Black), 18);
+    ImGui::TextUnformatted(t);
+    ImGui::PopFont();
+  };
+  beginCard("importSong", {w, 0});
+  title(tr("Import song"));
+  songSection(a);
+  endCard();
+#ifndef __EMSCRIPTEN__  // the web keeps songs in the browser (IndexedDB) and has no transcription
+  ImGui::Dummy({0, ui::grid * 2});
+  beginCard("importAudio", {w, 0});
+  title(tr("Import audio"));
+  audioSection(a);
+  endCard();
+#endif
 }
 
 #ifdef __EMSCRIPTEN__
