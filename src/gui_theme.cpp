@@ -15,6 +15,7 @@ static const Palette DARK = {
   hex(0xF7F3EA), hex(0x2A2724),
   hex(0x86C95A), hex(0x5C9638), hex(0x14210C), hex(0xA8DB7F), hex(0x2F3A26),
   hex(0x2F8A3B), hex(0xF0A23B), hex(0xD9574B), hex(0xF2C14E),
+  hex(0x9FD0F2), hex(0x2C3E4E),
 };
 static const Palette LIGHT = {
   hex(0xE9E2D6), hex(0xF4EFE6), hex(0xFFFCF6), hex(0xE6DED1), hex(0xD9D0C2),
@@ -23,12 +24,13 @@ static const Palette LIGHT = {
   hex(0xF7F3EA), hex(0x2A2724),
   hex(0x86C95A), hex(0x5C9638), hex(0x14210C), hex(0x3F7A22), hex(0xDDEFCB),
   hex(0x2F8A3B), hex(0xB8700F), hex(0xC2453A), hex(0xB8860B),
+  hex(0x2B6A99), hex(0xD5E6F2),
 };
 static const Palette* gPal = &DARK;
 const Palette& pal() { return *gPal; }
 void onPaper(bool on) { static const Palette* theme = gPal; if (on) theme = gPal, gPal = &LIGHT; else gPal = theme; }
 
-static ImU32 mix(ImU32 a, ImU32 b, float t) {
+ImU32 mix(ImU32 a, ImU32 b, float t) {
   ImVec4 x = ImGui::ColorConvertU32ToFloat4(a), y = ImGui::ColorConvertU32ToFloat4(b);
   return ImGui::ColorConvertFloat4ToU32(x + (y - x) * t);
 }
@@ -136,13 +138,14 @@ void loadFonts() {
 // ---------------- icons: Lucide's code points at the version CMakeLists.txt pins (font/info.json) ----------------
 static const std::pair<const char*, unsigned> ICONS[] = {
   {"house", 0xe0f5}, {"book", 0xe05e}, {"mic", 0xe118}, {"graduation-cap", 0xe234}, {"upload", 0xe19e},
-  {"guitar", 0xe55f}, {"piano", 0xe561}, {"mic-vocal", 0xe349},  // instruments, as the Songs part adds them
+  {"guitar", 0xe55f}, {"piano", 0xe561}, {"mic-vocal", 0xe349},  // instruments (instrumentIcon())
   {"sliders-horizontal", 0xe29a}, {"music", 0xe122}, {"play", 0xe13c}, {"square", 0xe167}, {"pause", 0xe12e},
   {"flame", 0xe0d2}, {"search", 0xe151}, {"check", 0xe06c}, {"x", 0xe1b2}, {"chevron-right", 0xe06f},
   {"chevron-down", 0xe06d}, {"star", 0xe176}, {"plus", 0xe13d}, {"pencil", 0xe1f9}, {"trash-2", 0xe18e},
   {"lock", 0xe10b}, {"sparkles", 0xe412}, {"file-up", 0xe32a}, {"clock", 0xe087}, {"file-music", 0xe55e}, {"folder", 0xe0d7}, {"image", 0xe0f6}, {"audio-lines", 0xe55a}, {"languages", 0xe0fe},
   {"volume-2", 0xe1ab}, {"sun", 0xe178}, {"moon", 0xe11e}, {"metronome", 0xe6bc}, {"info", 0xe0f9},
   {"triangle-alert", 0xe193}, {"rotate-ccw", 0xe148}, {"headphones", 0xe0f1}, {"list-music", 0xe2e0},
+  {"ellipsis", 0xe0b6}, {"arrow-up-right", 0xe04d},
 };
 
 void drawIcon(ImDrawList* dl, const char* name, ImVec2 center, float size, ImU32 c) {

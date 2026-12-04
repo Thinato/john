@@ -240,14 +240,8 @@ static void slider(float cw, const char* id, float* v, float lo, float hi, const
   ImGui::SliderFloat(id, v, lo, hi, fmt);
 }
 
-// The instrument's icon on its card; ponytail: the Songs page's instrumentIcon() replaces this once it has merged.
-static const char* cardIcon(const std::optional<Instrument>& in) {
-  if (!in) return "music";
-  if (in->voice) return "mic-vocal";
-  if (in->id == "piano") return "piano";
-  if (in->id == "guitar" || in->id == "electric-guitar") return "guitar";
-  return "music";
-}
+// The instrument's icon on its card
+static const char* cardIcon(const std::optional<Instrument>& in) { return in ? instrumentIcon(*in) : "music"; }
 
 // "N of M songs fit" per instrument id: how many songs play on it as written or in another key. Recomputed when the
 // songs, the catalog or my instruments change.

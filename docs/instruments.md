@@ -17,18 +17,19 @@ Everything about playing follows **your** instrument (Settings → My instrument
 
 ## Which songs fit
 
-Songs are melodies, so most can be played on more than one instrument. The song list shows the songs that fit *your* instrument (Settings → My instrument, with its whistle or harmonica key), in any key.
+Songs are melodies, so most can be played on more than one instrument. The song list shows the songs that fit *your* instrument (the one under *Playing on*, with the whistle or harmonica key from Settings), in any key.
 
-- A song that only fits in another key gets a small badge, like "in G" or "octave up".
-- Opening it shows a one-click "Play in G major" button.
+- Each song has a badge: "Plays as written", "Doesn't fit", or the key it fits in, like "In G, one step up" or "An octave up".
+- Selecting a song that fits only in another key makes the green button *Practise in G*: it transposes the song and saves it, then opens it.
+- The details show the song's lowest and highest notes against your instrument's range; notes out of range are red.
 - "Fits" means no note out of range and fewer than 10 % hard notes. Hard notes are whistle half-holes and harmonica bends. A cross-fingered C counts as a fifth of a hard note, an overblow as three.
-- Pick "All songs" in the menu above the list to see everything.
+- Pick "All songs" above the list to see everything.
 
 The agent's `list_songs` and `analyze_song` tools report the same verdict, for your instrument or any other (see [MCP tools](mcp-tools.md)).
 
 ## Play a song in another key
 
-Use the *Play in key* picker. It transposes the song by the smallest step, picks the octave that fits the instrument best, and saves it. The original key is marked, and picking it brings back the original sheet.
+Use the *Play in key* picker (the pencil button next to the green one). It transposes the song by the smallest step, picks the octave that fits the instrument best, and saves it. The original key is marked, and picking it brings back the original sheet.
 
 ## Harmonica
 
@@ -37,7 +38,7 @@ The harmonica is a 10-hole diatonic (Richter) harp in any key, G to F#. Pick you
 - Its range follows the harp, so an A harp starts on A3.
 - Blow and draw notes are easy. Notes you can only get by bending are hard. Overblows and overdraws are harder: they count three.
 - So a tune in the bottom octave of the harp often fits only an octave up.
-- For harmonica songs, the details panel shows the usual keys for that harp: 1st position is the harp's key, 2nd position is a fifth above.
+- When you play a harmonica, the song's pencil button shows the usual keys for that harp: 1st position is the harp's key, 2nd position is a fifth above.
 
 ## Singing voices
 
