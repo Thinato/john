@@ -17,9 +17,10 @@ One area, one set of files:
 | Theory: keys, spelling, fingerings, durations, transpose, bars, positions, score layout | `src/theory.cpp` | `theory.hpp` | `tests/core/theory.cpp` | `theory.json` |
 | Techniques, instrument profiles, `marks()` | `src/catalog.cpp` | `catalog.hpp` | `tests/core/catalog.cpp` | `techniques.json`, `instruments.json` |
 | Range, playability, play in key, `analyze()` | `src/analyze.cpp` | `analyze.hpp` | `tests/core/analyze.cpp` | |
-| Data folder, settings, bundled lessons/demo songs | `src/settings.cpp` | `settings.hpp` | `tests/core/settings.cpp` | `settings.json` |
+| Data folder, settings, bundled lessons/demo songs, lesson units | `src/settings.cpp` | `settings.hpp` | `tests/core/settings.cpp` | `settings.json` |
 | Viewer language: `tr()`, language files | `src/i18n.cpp` | `i18n.hpp` | `tests/core/i18n.cpp` | |
 | Play order, synth, pitch detection, voices | `src/sound.cpp` | `sound.hpp` | `tests/core/sound.cpp` | `practice.json` |
+| Practice progress: hold length, run summary, coach tips, `progress.json`, streaks, dates | `src/progress.cpp` | `progress.hpp` | `tests/core/progress.cpp` | `progress.json` |
 | ABC / MusicXML import | `src/abc.cpp`, `src/musicxml.cpp` | `import.hpp` | `tests/core/abc.cpp`, `tests/core/musicxml.cpp` | `import.json` |
 | Transcription, Import audio, Demucs | `src/transcribe.cpp`, `src/import_audio.cpp` | `transcribe.hpp` | `tests/core/transcribe.cpp` | `import.json` |
 

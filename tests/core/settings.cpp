@@ -117,6 +117,7 @@ TEST(bundled_songs) {
     };
     int bundled = 0;
     for (auto& e : fs::directory_iterator(lessonsDir())) {
+      if (e.path().filename() == "units.json") continue;  // the units, not a lesson (lesson_units)
       std::ifstream f(e.path());
       Song b = fromJson(json::parse(f));
       assert(!b.events.empty() && !b.notes.empty() && translated(b));
@@ -155,6 +156,7 @@ TEST(settings_file) {
     s.hints = false; s.zoom = 12; s.light = true; s.tempo = 90; s.countIn = false; s.metronome = false;
     s.volume = 0.3f; s.sound = "piano"; s.gate = 0.02f; s.latencyMs = 120; s.tolerance = 25; s.instrument = "violin"; s.whistle = "C"; s.allSongs = true;
     s.language = "pt-BR"; s.solfege = true; s.solfegeKeys = false; s.harp = "A"; s.allMarks = true; s.lyrics = false;
+    s.instruments = {"whistle", "violin"};
     saveSettings(s);
     assert(loadSettings() == s);
     write(R"({"tempo": 80, "future_setting": 1})");
@@ -170,4 +172,58 @@ TEST(settings_file) {
     // an unknown instrument stays (#85: a custom file may be missing for a while; the readers fall back to the D whistle)
     assert(c.sound.empty() && c.instrument == "kazoo" && c.whistle == "D" && !c.allSongs && c.zoom == 6 && c.volume == 1 && c.harp == "C");
     fs::remove(home / "settings.json");
+}
+
+  // my instruments (#24): a file from before the list gets {instrument}; the practised one is always in it, once
+TEST(my_instruments) {
+    auto write = [&](const char* text) { std::ofstream(home / "settings.json") << text; };
+    using V = std::vector<std::string>;
+    assert(loadSettings().instruments == V{"whistle"});
+    write(R"({"instrument": "violin"})");
+    assert(loadSettings().instruments == V{"violin"} && loadSettings().instrument == "violin");
+    write(R"({"instrument": "piano", "instruments": ["whistle", "violin", "whistle", ""]})");
+    assert(loadSettings().instruments == (V{"whistle", "violin", "piano"}));
+    write(R"({"instruments": "violin"})");  // wrong type: all defaults, like any other setting
+    assert(loadSettings() == Settings{});
+    Settings s;
+    s.instruments = {"violin", "whistle", "my-voice"};  // unknown ids stay, like `instrument` (#85)
+    saveSettings(s);
+    assert(loadSettings() == s);
+    fs::remove(home / "settings.json");
+}
+
+  // lesson units (#24): lessons/units.json groups every bundled lesson once; new notes, techniques and stars
+TEST(lesson_units) {
+    auto units = lessonUnits();
+    assert(units.size() == 4 && units[0].title == "First sounds" && units[3].title == "Bring it together");
+    assert(units[0].blurb == "Steady air and your first high notes.");
+    std::vector<std::string> ids, files;
+    for (auto& u : units) for (auto& l : u.lessons) ids.push_back(l.id);
+    for (auto& e : fs::directory_iterator(lessonsDir()))
+      if (e.path().filename() != "units.json") files.push_back(e.path().stem().string());
+    std::sort(files.begin(), files.end());
+    assert(ids == files);  // every lesson once, in lesson order
+    const LessonInfo& first = units[0].lessons[0];
+    assert(first.title == "Lesson 1: Breath and tongue" && first.techniques == std::vector<std::string>{"tongue"});
+    assert(std::count(first.newNotes.begin(), first.newNotes.end(), 62) == 1);  // low D, written D4
+    std::set<int> seen;
+    for (auto& u : units)
+      for (auto& l : u.lessons) {
+        assert(std::is_sorted(l.newNotes.begin(), l.newNotes.end()));
+        for (int m : l.newNotes) assert(seen.insert(m).second);  // new: no earlier lesson has it
+      }
+    auto& cuts = units[2].lessons[0].techniques;
+    assert(std::count(cuts.begin(), cuts.end(), "cut"));
+    // translated
+    assert(setLanguage("pt-BR"));
+    auto pt = lessonUnits();
+    assert(pt[0].title == "Primeiros sons" && pt[0].lessons[0].title == "Lição 1: Respiração e língua");
+    for (size_t i = 0; i < units.size(); i++) assert(pt[i].title != units[i].title && pt[i].blurb != units[i].blurb);
+    setLanguage("en");
+    // installSongs() never takes units.json for a song
+    installSongs(lessonsDir());
+    assert(!loadSong("units") && loadSong(first.id));
+    // stars from the best score
+    for (auto [best, stars] : std::vector<std::pair<int, int>>{{0, 0}, {59, 0}, {60, 1}, {79, 1}, {80, 2}, {94, 2}, {95, 3}, {100, 3}})
+      assert(lessonStars(best) == stars);
 }
