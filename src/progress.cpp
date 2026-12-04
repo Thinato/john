@@ -22,6 +22,12 @@ HoldResult holdLength(double writtenBeats, double bpm, double heldSeconds) {
   return r;
 }
 
+std::string beatCount(double beats) {
+  const long q = std::lround(std::max(0.0, beats) * 4);
+  static const char* FRACTION[] = {"", "¼", "½", "¾"};
+  return (q >= 4 || q == 0 ? std::to_string(q / 4) : "") + FRACTION[q % 4];
+}
+
 double noteBeats(const Song& s, const std::vector<int>& order, int k) {
   auto note = [&](int i) -> const Event* {
     if (i < 0 || i >= (int)order.size() || order[i] < 0 || order[i] >= (int)s.events.size()) return nullptr;
