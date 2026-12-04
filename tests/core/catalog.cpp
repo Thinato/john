@@ -143,6 +143,7 @@ TEST(instrument_profiles) {
     // songs saved before #85 load and save back unchanged (no instrument_name for built-ins)
     for (const fs::path& d : {lessonsDir(), lessonsDir().parent_path() / "demo"})
       for (auto& e : fs::directory_iterator(d)) {
+        if (e.path().filename() == "units.json") continue;  // lesson units, not a song
         std::ifstream f(e.path());
         json j = json::parse(f);
         json back = toJson(fromJson(j));
@@ -207,6 +208,7 @@ TEST(instrument_profiles) {
     Settings mine;
     mine.instrument = "c-flute";
     mine.whistle = "C";
+    mine.instruments = {"whistle", "c-flute"};  // my instruments (#24)
     saveSettings(mine);
     assert(loadSettings().instrument == "c-flute");
     // deleted: the song keeps working on the D whistle, named "(deleted)"; Settings fall back to the D whistle
@@ -215,6 +217,7 @@ TEST(instrument_profiles) {
     assert(instrumentOf(kept).name == "D whistle" && instrumentLabel(kept) == "C flute (deleted)" && listing(kept).find("instrument: C flute (deleted)") != std::string::npos);
     assert(toJson(kept)["instrument_name"] == "C flute");  // still saved, so it stays named
     assert(loadSettings().instrument == "whistle" && loadSettings().whistle == "D");  // deleteInstrument() reset it
+    assert(loadSettings().instruments == std::vector<std::string>{"whistle"});        // and took it off my instruments
     // a custom file that is only broken or missing for a while leaves the Settings alone
     saveInstrument(fl);
     saveSettings(mine);

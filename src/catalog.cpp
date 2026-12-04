@@ -372,10 +372,13 @@ bool deleteInstrument(const std::string& id) {
   reloadInstruments();
   // A real delete resets a Settings instrument that is gone now (not a built-in that came back). A file that is only
   // broken or missing doesn't: myInstrument()/playsOn() fall back to the D whistle while reading.
-  Settings s = loadSettings();
-  if (done && s.instrument == id && !findInstrument(id)) {
-    s.instrument = "whistle", s.whistle = "D";
-    saveSettings(s);
+  // It also leaves My instruments (#24).
+  Settings s = loadSettings(), was = s;
+  if (done && !findInstrument(id)) {
+    std::erase(s.instruments, id);
+    if (s.instrument == id) s.instrument = "whistle", s.whistle = "D";
+    if (!std::count(s.instruments.begin(), s.instruments.end(), s.instrument)) s.instruments.push_back(s.instrument);
+    if (!(s == was)) saveSettings(s);
   }
   return done;
 }

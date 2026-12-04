@@ -29,6 +29,8 @@ struct Settings {
   std::string harp = "C";           // my harmonica's key (also for songs switched to or imported as harmonica), one of HARP_KEYS
   bool allMarks = false;            // the sheet shows every technique mark, not only my instrument's (marks())
   bool lyrics = true;               // the sheet shows the song's lyrics (they are kept and exported either way)
+  std::vector<std::string> instruments = {"whistle"};  // my instruments (#24), ids; loadSettings() keeps `instrument`
+                                                       // (the one being practised) in it; a file without it gets {instrument}
   bool operator==(const Settings&) const = default;
 };
 Settings loadSettings();                    // missing keys -> defaults; unreadable file -> all defaults
@@ -36,5 +38,20 @@ void saveSettings(const Settings& s);
 fs::path lessonsDir();                      // lessons/ next to the executable (release package), else the repo's
 fs::path bundled(const fs::path& rel, const fs::path& built);  // rel next to the executable if it exists, else built
 int installSongs(const fs::path& from);     // copy new songs from a bundled folder (lessons/, demo/), update untouched copies; returns new count
+
+// Lesson units (#24): lessons/units.json groups the bundled lessons, in order (kb/notes/lesson-units-file.md). Each
+// lesson's facts come from its bundled file in lessonsDir(), not the user's copy (which may be edited or deleted).
+struct LessonInfo {
+  std::string id;                       // song id, e.g. "lesson-1-breath-and-tongue"
+  std::string title;                    // the song's title, translated (songText)
+  std::vector<int> newNotes;            // written MIDI notes no earlier lesson uses, low to high
+  std::vector<std::string> techniques;  // technique ids it uses (its skills), in order of first use
+};
+struct LessonUnit {
+  std::string title, blurb;             // translated (tr)
+  std::vector<LessonInfo> lessons;
+};
+std::vector<LessonUnit> lessonUnits();      // {} if units.json is missing or broken; unknown lesson ids are skipped
+int lessonStars(int bestPercent);           // 0..3 stars: 60, 80 and 95% earn 1, 2 and 3
 
 }  // namespace john

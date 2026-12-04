@@ -27,6 +27,57 @@ enum : unsigned {
   BreathComma = 0xE4CE,
 };
 
+// ---------------- gui_theme.cpp: the look (kb/notes/gui-theme-rail-pages.md) ----------------
+// Colours of the current theme (dark or light, Settings::light). The score is paper with ink in both.
+struct Palette {
+  ImU32 rail, ground, panel, raised, line;       // surfaces: left rail, app background, cards, secondary buttons, borders
+  ImU32 raisedShadow, cardShadow;                // the 3D drop under secondary buttons and cards
+  ImU32 text, muted, soft;                       // body text, labels and hints, text on raised surfaces
+  ImU32 paper, ink;                              // the score
+  ImU32 go, goShadow, goInk, goSoft, goTint;     // go green: primary action, in tune; its press shadow, the text on it,
+                                                 // green text on a dark surface, the selected row's background
+  ImU32 inTune, octave, wrong, gold;             // graded notes on paper, octave off / warnings, wrong note, streaks
+  ImU32 info, infoTint;                          // blue: "in another key", Intermediate; its tint behind it
+};
+const Palette& pal();
+void onPaper(bool on);  // true: pal() (and the widgets) give the light palette, for drawing on the score's paper; false: back
+void applyTheme(bool light);  // ImGui style colours and sizes; main() calls it when Settings::light changes
+ImU32 mix(ImU32 a, ImU32 b, float t);  // a blend of two palette colours (t = 0: a, 1: b)
+void loadFonts();             // Nunito (with Noto Sans for missing glyphs), Bravura, the Lucide icons; before the first frame
+
+enum Weight { SemiBold, ExtraBold, Black };
+ImFont* font(Weight w);  // ImGui::PushFont(font(Black), 32)
+// Sizes on the 4 px grid; radius 10-16 on controls and cards, chips fully round; touch targets at least 44 px.
+namespace ui {
+constexpr float grid = 4, touch = 44, radius = 12, radiusSmall = 10, radiusCard = 16, rail = 88, tabBarH = 64;
+// Narrow windows and phones (kb/notes/gui-theme-rail-pages.md), by the window's width: below stackBelow the pages' side
+// columns go under the main column; below tabBarBelow the left rail becomes a bottom tab bar and the page padding shrinks.
+constexpr float stackBelow = 960, tabBarBelow = 760;
+inline bool stacked() { return ImGui::GetIO().DisplaySize.x < stackBelow; }
+inline bool narrow() { return ImGui::GetIO().DisplaySize.x < tabBarBelow; }
+}
+
+// Widgets. Labels follow ImGui ("Text###id", see L()); every widget is keyboard-focusable and returns true when pressed.
+bool primaryButton(const char* label, const char* icon = nullptr, float width = 0);  // green, 3D press; one per screen
+bool secondaryButton(const char* label, const char* icon = nullptr, float width = 0);
+bool iconButton(const char* id, const char* icon, const char* tooltip = nullptr);     // 44 x 44, icon only
+bool segmented(const char* id, int& v, std::initializer_list<const char*> options, float width = 0);  // radio group
+bool chip(const char* label, bool on = false);  // a pill: filters, tags
+bool toggle(const char* label, bool* v);        // a switch, for on/off settings
+void beginCard(const char* id, ImVec2 size = {0, 0});  // a panel-coloured rounded box; height 0 = fits its content
+void endCard();
+void sectionLabel(const char* text);            // tracked caps, muted ("PLAY NOW"); pass the caps text
+void pageTitle(const std::string& title, const std::string& subtitle = "");
+// Lucide icons by name ("house", "mic", "play", ...; the list is in gui_theme.cpp): at the cursor, or into a draw list
+void icon(const char* name, float size = 24, ImU32 col = 0);  // col 0 = the text colour
+void drawIcon(ImDrawList* dl, const char* name, ImVec2 center, float size, ImU32 col);
+
+// ---------------- pages (Screen): the rail on the left picks one, the main area draws it ----------------
+enum class Screen { Home, Songs, Practice, Lessons, Import, Settings };
+struct App;
+void rail(App& a);    // gui_theme.cpp: the left rail
+void tabBar(App& a);  // gui_theme.cpp: the same pages as a bottom tab bar, in narrow windows (ui::narrow())
+
 // gui_main.cpp: text and names every window uses
 std::string utf8(unsigned cp);
 std::string L(const char* english);
@@ -44,12 +95,17 @@ struct Original;  // web only
 #endif
 struct App {
   std::vector<std::string> ids;
-  struct Meta { fs::file_time_type mtime{}; std::string folder, title; Instrument in; std::string deleted; Playability play; };
+  struct Meta {
+    fs::file_time_type mtime{}; std::string folder, title; Instrument in; std::string deleted; Playability play;
+    Key key; std::string meter; int tempo = 0;  // the Songs page's rows and search
+  };
   std::vector<Instrument> catalog;   // the instruments meta was computed with: a change (editor, agent) judges every song again
   std::optional<Instrument> editing; // Settings' instrument editor (#85): the custom instrument being created or edited
   bool editingNew = false;
   char editName[64] = "";
   std::string editError;
+  int settingsSection = 0;           // Settings page: the chosen section (0 My instruments .. 5 Your songs)
+  bool addingInstrument = false;     // Settings > My instruments: the Add instrument picker is open
   int deleteSongs = 0;               // songs written for the instrument the delete popup asks about
   std::map<std::string, Meta> meta;  // song list info, re-read only when a file changes or my instrument does
   std::string playFor;               // my instrument (Settings) that meta's playability was computed for
@@ -61,12 +117,13 @@ struct App {
   int sel = -1;
   Settings set = loadSettings();  // edited in place (Settings window, sidebar, transport); saved when it changes
   Settings saved = set;
-  bool showSettings = false;
+  Progress progress = loadProgress();  // scores, practice days, recent songs (progress.cpp); saved when a run is recorded or a song opened
+  Screen page = Screen::Home;       // the page the rail shows
+  bool switcherOpen = false;        // open the "Playing on" popup next frame (JOHN_SNAPSHOT_OPEN=instruments)
   bool english = true;          // the viewer's language is English (set by main() when the language changes)
   bool follow = true;
   bool busy = false;            // Import audio is transcribing on a worker thread (see importWindow)
 #ifndef __EMSCRIPTEN__
-  bool showImport = false;
   char importPath[1024] = "", importStart[16] = "", importEnd[16] = "", importTempo[16] = "", importMeter[16] = "";
   std::string importInst, importRec, importError;
   int importSep = 0;            // Demucs stem: 0 off, 1 vocals, 2 other
@@ -74,12 +131,13 @@ struct App {
   std::string importNote;       // the last import's separation: line, shown until the next import
   std::future<Song> importing;  // valid while transcribing
 #endif
-  bool showAbc = false;         // Import song (ABC), see abcWindow
   std::vector<char> abcText = std::vector<char>(1 << 17);  // the paste box (heap: the web's stack is small)
   char abcPath[1024] = "";
   std::string abcError, abcResult;
   // Import song's instrument (this session only, not saved): "" = Settings' instrument / whistle / harp until the user picks one
   std::string abcInst, abcWhistle, abcHarp;
+  int importSrc = 0;            // the Import page's source card: 0 paste ABC, 1 file, 2 photo or PDF (web), 3 recording (desktop)
+  std::string importFolder;     // the folder the Import page files new songs in ("" = Unsorted)
 #ifdef __EMSCRIPTEN__
   std::vector<Original> originals;              // ponytail: textures live until the page closes; few imports per visit
   std::map<std::string, size_t> originalOf;     // song id -> its original in `originals`
@@ -91,13 +149,28 @@ struct App {
 
   // ---- playback & practice ----
   enum Grade : char { None, Good, Miss, Octave };
-  enum Mode : int { Wait, PlayAlong };
+  enum Mode : int { Wait, PlayAlong, Listen };  // Listen: playback without the mic
   Audio audio;
   std::string practiceFor;      // song id the state below belongs to
   float bpm = 100;
   bool listen = false;
   int mode = Wait;
   std::vector<Grade> grades;    // per event
+  std::vector<std::optional<HoldResult>> holds;  // per event: wait-for-me hold length (holdLength()); the score draws it under the note
+  std::vector<int> heardMidi;   // per event: the written MIDI played instead (Octave/Miss), 0 = not known; for summarize()
+  int sheetView = 2;            // the score shows 0 = one line (follows the cursor), 1 = three lines, 2 = the whole song
+  std::optional<RunSummary> review;  // the end-of-run review shown over Practice; nullopt = none
+  std::vector<std::string> reviewTips;  // coachTips() for `review`
+  std::vector<TipKind> reviewKinds;     // what each of reviewTips is about (the badges)
+  SongProgress reviewBefore;            // the song's progress before the reviewed run: best, last scores
+  int holdK = -1;               // wait for me: order index of the note being held (holds), -1 = none
+  HoldTimer hold;               // its time so far, from when it was first heard right (one stray frame doesn't end it)
+  int heldMidi = 0;             // the note last held: hearing it again is not a wrong try at the next one
+  bool inRun = false;           // a run is going (startRun() .. stopRun()): it ends once, recorded once
+  int wrongMidi = 0;            // wait for me: a wrong note heard steadily on the waiting note (graded on the first try)
+  double wrongFor = 0;
+  std::map<int, int> heardTally;  // play along: rounded written MIDI heard per frame of the note being graded
+  bool showTechniques = false;  // Practice: the selected note's techniques and comment (noteDetails) in the side panel
   std::vector<int> order;       // playOrder of the song
   int cursor = -1, cursorSys = -1;
   int playFrom = 0;             // order index playback started at
@@ -152,12 +225,29 @@ struct Score {
   void line(float x0, float y0, float x1, float y1, float w, ImU32 col) const { dl->AddLine({x0, y0}, {x1, y1}, col, w); }
 };
 
-// gui_panels.cpp: the main window (song list, details panel) and the open song
+// One entry function per page, each in its own file; main() calls the one App::page names.
+void homePage(App& a);      // gui_home.cpp: continue the open song, the first lessons
+void songsPage(App& a);     // gui_panels.cpp: the song list and the song's details
+void practicePage(App& a);  // gui_practice.cpp: header, score, transport, coach panel, end-of-run review
+void lessonsPage(App& a);   // gui_lessons.cpp: the songs in the Lessons folder
+void importPage(App& a);    // gui_import.cpp: Import song, Import audio (desktop)
+void settingsPage(App& a);  // gui_settings.cpp: every setting
+void practice(App& a, const std::string& id);  // open a song and go to Practice (gui_panels.cpp)
+// gui_lessons.cpp, shared with Home: the course (lessons/units.json, only lessons whose song exists), the lessons in
+// order (lesson n = index + 1), a lesson's stars on my instrument, "Lesson 5: Ode" -> "Ode", and a row of stars at `c`.
+const std::vector<LessonUnit>& lessonCourse(App& a);
+std::vector<const LessonInfo*> lessonList(App& a);
+int lessonStarsOf(App& a, const std::string& id);
+std::string lessonName(std::string title);
+void drawStars(ImDrawList* dl, ImVec2 c, float size, int got, int of = 3);
+
+// gui_panels.cpp: the song list, the details panel and the open song
 fs::path songPath(const std::string& id);
 void open(App& a, const std::string& id);
 void poll(App& a);
-const Original* songList(App& a);  // the left column; returns the original image to show instead of the details (web)
-void songArea(App& a, const Original* original);  // transport, score, and the details panel or the original image
+void noteDetails(App& a);  // the selected note's techniques and comment (Practice's Techniques card)
+void instrumentSwitcher(App& a);  // "Playing on <instrument>": picks Settings::instrument from Settings::instruments
+const char* instrumentIcon(const Instrument& in);  // its Lucide icon name (guitar, piano, mic-vocal, music)
 
 // gui_score.cpp
 void drawScore(App& a, Song& s);
@@ -165,20 +255,20 @@ void drawScore(App& a, Song& s);
 // gui_practice.cpp: playback, the mic, wait-for-me and play-along
 void practiceUpdate(App& a, float dt);
 void transportBar(App& a);
+void showReview(App& a, const RunSummary& r, const SongProgress& before);  // the end-of-run review over Practice
+bool beingHeld(const App& a, int ev);  // wait for me: event ev is the note being held now, or tied onto it
 
-// gui_settings.cpp: Settings, the instrument editor, Find my range
+// gui_settings.cpp: the instrument editor and Find my range (floating windows over the Settings page)
 void instrumentCombo(const char* label, std::string& v, const char* none, const std::string& whistle = "D",
                      const std::vector<std::string>& ids = instrumentIds());
-void settingsWindow(App& a);
 void instrumentEditor(App& a);
 void rangeWindow(App& a);
 
 // gui_import.cpp: Import song (ABC, MusicXML; images and PDFs on the web), Import audio (desktop)
-void abcWindow(App& a);
+void importPoll(App& a);  // every frame, on any page: dropped or picked files, the image reader, the transcription
 #ifdef __EMSCRIPTEN__
 void originalPanel(App& a, const Original& o);
 #else
 extern std::string gDropped;  // a file dropped on the window (GLFW drop callback), for Import audio
-void openImport(App& a);
-void importWindow(App& a);
+void openImport(App& a);      // the Import page, ready for a new audio import
 #endif

@@ -26,7 +26,8 @@ The web build: see [Web version](web.md#build-it).
 | Audio transcription (pitch track, beats, meter, key) and Import audio | `src/transcribe.cpp`, `src/import_audio.cpp` |
 | Speaker/microphone devices (miniaudio) | `src/audio.cpp` |
 | MCP server (stdio JSON-RPC, tools + agent guide in `instructions`) | `src/mcp_main.cpp`, tools in `src/mcp_*.cpp` |
-| Viewer (Bravura SMuFL glyphs drawn with ImDrawList) | `src/gui_main.cpp`, `src/gui_*.cpp` (score, panels, practice, settings, import) |
+| Viewer (Bravura SMuFL glyphs drawn with ImDrawList): the rail and one page per file | `src/gui_main.cpp`, `src/gui_*.cpp` (home, panels = Songs, practice, score, lessons, import, settings) |
+| The look: palettes, fonts (Nunito, Lucide icons), shared widgets, the rail | `src/gui_theme.cpp` |
 | Viewer translations (English text -> translation) | `i18n/<language>/*.json`, `tr()` in `src/i18n.cpp` |
 | Instrument profiles (range, note difficulty, techniques, sound), technique catalog | `instruments/*.json`, `src/catalog.cpp` |
 | Web build: IndexedDB storage and page | `web/pre.js`, `web/shell.html` |
@@ -39,7 +40,7 @@ Durations are in ticks (192 per whole note).
 
 ## Dev aids
 
-`JOHN_SNAPSHOT=out.tga ./build/john` renders a few frames, writes the window to a TGA file and exits.
+`JOHN_SNAPSHOT=out.tga ./build/john` renders a few frames, writes the window to a TGA file and exits. `scripts/snap.sh out.png JOHN_SNAPSHOT_PAGE=settings` does it for any page, as a PNG (the other variables: [gui-snapshot-convert-full-image](../kb/notes/gui-snapshot-convert-full-image.md)).
 
 Lessons learned about the code are in the searchable knowledge base, [`kb/`](../kb/README.md).
 

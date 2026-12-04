@@ -10,3 +10,4 @@
 #include "settings.hpp"
 #include "import.hpp"
 #include "transcribe.hpp"
+#include "progress.hpp"
