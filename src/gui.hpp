@@ -92,6 +92,8 @@ struct App {
   bool editingNew = false;
   char editName[64] = "";
   std::string editError;
+  int settingsSection = 0;           // Settings page: the chosen section (0 My instruments .. 5 Your songs)
+  bool addingInstrument = false;     // Settings > My instruments: the Add instrument picker is open
   int deleteSongs = 0;               // songs written for the instrument the delete popup asks about
   std::map<std::string, Meta> meta;  // song list info, re-read only when a file changes or my instrument does
   std::string playFor;               // my instrument (Settings) that meta's playability was computed for
@@ -208,8 +210,13 @@ void lessonsPage(App& a);   // gui_lessons.cpp: the songs in the Lessons folder
 void importPage(App& a);    // gui_import.cpp: Import song, Import audio (desktop)
 void settingsPage(App& a);  // gui_settings.cpp: every setting
 void practice(App& a, const std::string& id);  // open a song and go to Practice (gui_panels.cpp)
-std::vector<std::string> lessonIds(App& a);    // gui_lessons.cpp: the songs in the Lessons folder, in order
-bool lessonTile(App& a, const std::string& id, int n, float w);  // lesson n as a tile (Lessons, Home); true = pressed
+// gui_lessons.cpp, shared with Home: the course (lessons/units.json, only lessons whose song exists), the lessons in
+// order (lesson n = index + 1), a lesson's stars on my instrument, "Lesson 5: Ode" -> "Ode", and a row of stars at `c`.
+const std::vector<LessonUnit>& lessonCourse(App& a);
+std::vector<const LessonInfo*> lessonList(App& a);
+int lessonStarsOf(App& a, const std::string& id);
+std::string lessonName(std::string title);
+void drawStars(ImDrawList* dl, ImVec2 c, float size, int got, int of = 3);
 
 // gui_panels.cpp: the song list, the details panel and the open song
 fs::path songPath(const std::string& id);

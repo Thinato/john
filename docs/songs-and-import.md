@@ -6,10 +6,10 @@ How songs get into John, where they are kept, and the lessons that come with it.
 
 The rail on the left switches between John's pages:
 
-- **Home**: continue the song you have open, and the first lessons.
+- **Home**: a greeting, Continue with the song you opened last (or lesson 1), your practice streak and this week, the next lesson on your path, and recent songs with their best score.
 - **Songs**: the song list. Click a song to see its details (folder, instrument, key), double-click it or press *Practice* to play it.
 - **Practice**: the sheet, with Play, the mic, the sheet options (hints, zoom), the selected note's techniques and the legend.
-- **Lessons**: the lessons that come with John, in order.
+- **Lessons**: the course in units, as a path of round nodes with stars (60, 80 and 95% of notes in tune earn 1, 2 and 3). Click a lesson for its notes, new fingerings, skills and goals, then Start lesson.
 - **Import**: add a song from ABC text, a file, a photo or PDF (web), or a recording (desktop).
 - **Settings**: at the bottom of the rail.
 

@@ -135,6 +135,7 @@ void loadFonts() {
 // ---------------- icons: Lucide's code points at the version CMakeLists.txt pins (font/info.json) ----------------
 static const std::pair<const char*, unsigned> ICONS[] = {
   {"house", 0xe0f5}, {"book", 0xe05e}, {"mic", 0xe118}, {"graduation-cap", 0xe234}, {"upload", 0xe19e},
+  {"guitar", 0xe55f}, {"piano", 0xe561}, {"mic-vocal", 0xe349},  // instruments, as the Songs part adds them
   {"sliders-horizontal", 0xe29a}, {"music", 0xe122}, {"play", 0xe13c}, {"square", 0xe167}, {"pause", 0xe12e},
   {"flame", 0xe0d2}, {"search", 0xe151}, {"check", 0xe06c}, {"x", 0xe1b2}, {"chevron-right", 0xe06f},
   {"chevron-down", 0xe06d}, {"star", 0xe176}, {"plus", 0xe13d}, {"pencil", 0xe1f9}, {"trash-2", 0xe18e},

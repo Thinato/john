@@ -96,6 +96,7 @@ static Snap snapSetup(App& a) {
   for (auto& w : list(env("JOHN_SNAPSHOT_OPEN"))) {  // the windows that became pages open their page
     if (w == "settings") a.page = Screen::Settings;
     else if (w == "range-test") a.showRange = true, a.rangeFrom = myInstrument(a.set), a.page = Screen::Settings;
+    else if (w == "add-instrument") a.addingInstrument = true, a.settingsSection = 0, a.page = Screen::Settings;
     else if (w == "import") a.page = Screen::Import;
 #ifndef __EMSCRIPTEN__
     else if (w == "import-audio") openImport(a);
@@ -118,6 +119,12 @@ static Snap snapSetup(App& a) {
 #ifndef __EMSCRIPTEN__
     else if (src == "audio") snprintf(a.importPath, sizeof a.importPath, "%s", path.c_str());
 #endif
+  }
+  if (auto sec = env("JOHN_SNAPSHOT_SECTION"); !sec.empty()) {  // Settings' section: its word, in list order
+    static const char* words[] = {"instruments", "sheet", "sound", "mic", "language", "songs"};
+    auto it = std::find(std::begin(words), std::end(words), sec);
+    if (it != std::end(words)) a.settingsSection = int(it - std::begin(words)), a.page = Screen::Settings;
+    else fprintf(stderr, "JOHN_SNAPSHOT_SECTION: unknown section %s\n", sec.c_str());
   }
   for (auto& hz : list(env("JOHN_SNAPSHOT_MIC"))) sn.mic.push_back(std::strtof(hz.c_str(), nullptr));
   if (a.showRange)  // one Hz per take: lowest, highest
