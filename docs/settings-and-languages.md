@@ -2,7 +2,7 @@
 
 ## Settings
 
-**Settings** is the page at the bottom of the rail on the left. A list of sections on the left picks what the right side shows:
+**Settings** is the page at the bottom of the rail on the left. A list of sections on the left picks what the right side shows (in a narrow window, a row of buttons above it):
 
 - **My instruments**: a card for each instrument you play, with "N of M songs fit". Click a card to practise with that instrument (the one marked PRACTISING decides the song list, the fingering charts and the grading). The whistle and the harmonica cards have their key; voices have *Find my range*; your own instruments have *Edit* (and *Delete* inside the editor); *Remove* takes an instrument off the list (one always stays). *Add instrument* opens a picker with John's instruments, your own, and *Create your own* (see [Instruments](instruments.md#custom-instruments));
 - **Sheet music**: a preview bar, and fingering charts, lyrics, every technique mark, note names (C D E or Do Re Mi), in Portuguese key names ("Ré maior" or "D maior"), the size of the score and the light or dark theme;

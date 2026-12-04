@@ -6,7 +6,7 @@ John can play a tune for you, and listen while you play it.
 
 The top shows where the song lives (*Songs › Beginner*: click *Songs* to go back), its title, key, meter and level. On the right, **Techniques** opens the selected note's techniques and comment in the side panel (click a note on the sheet, then tick techniques or write a comment), and **More** (the three dots) holds the rest: volume, *Melody*, *Count-in*, the mic's tolerance, noise gate and latency, the sheet options (instrument hints, show all marks, lyrics, zoom) and *Reset marks*.
 
-Under the sheet, the transport card has, from left to right (it wraps onto more rows in a narrow window):
+Under the sheet, the transport card has, from left to right (it wraps onto more rows in a narrow window; on a phone the modes go on top and the sound button moves into **More**, see [narrow windows and phones](songs-and-import.md#narrow-windows-and-phones)):
 
 - **Back to the start**: clears the marks and goes back to the first note.
 - **Play / Pause** (or Space). What it does depends on the mode next to it.

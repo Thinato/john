@@ -13,6 +13,10 @@ The rail on the left switches between John's pages:
 - **Import**: add a song from ABC text, a file, a photo or PDF (web), or a recording (desktop).
 - **Settings**: at the bottom of the rail.
 
+### Narrow windows and phones
+
+John fits a narrow window, a tablet or a phone (the web version too). In a window narrower than 960 px the right-hand panels move under the main column: on **Songs** and **Lessons** the selected song's or lesson's details open right under it in the list; **Import** puts *About the song* under the steps; **Settings** shows its sections as a row of buttons above the section; **Practice** keeps the sheet full width, with a compact coach strip (the note to play, what the mic hears, the accuracy) between the sheet and the transport, and the coach's tips under the transport. Below 760 px (a phone) the rail becomes a tab bar along the bottom, the page titles and Practice's header get smaller, and the transport puts the modes on top, then Play with the metronome beside it, then the tempo and the mic; the sound John plays with moves into **More**.
+
 ## Import song
 
 The **Import** page works in three steps: *1 · Where is the song?* (four cards), *2* the panel of the card you picked, and *3 · About the song* on the right, with the button that does it. No agent needed.
