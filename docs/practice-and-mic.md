@@ -20,6 +20,20 @@ More controls:
 
 Singing voices have no synth of their own: see [Instruments](instruments.md#singing-voices).
 
+## The sheet
+
+The sheet sits on a paper card, in both the dark and light themes. Its top row shows the bar you are on ("Bar 3 of 16"), a bar showing how far into the song you are, and the time so far and the whole song's time at the current tempo. On the right you choose how much of the sheet to show:
+
+- **1 line**: only the line you are playing. It moves on to the next line as you play.
+- **3 lines**: that line and the next two.
+- **Whole song**: every line, scrolling inside the card. The line being played scrolls into view.
+
+On the notes:
+
+- Graded notes turn green when in tune and orange when in the wrong octave. A wrong note gets a red square head. The note you are on has a green column.
+- In *Wait for me*, a small bar under each note shows how long you held it. The track is the note's written length. The bar is green when you held it within 15% of that length and orange when it was too short or too long. Hover it to read, for example, "A bit short" and "Held ¾ of 1 beat."
+- Hover a technique mark (a cut, a roll, a breath...) to see its name and what it means.
+
 ## Mic
 
 Turn on **Mic** for a live tuner. It shows the note you play, how far off it is in cents, and its fingering.
