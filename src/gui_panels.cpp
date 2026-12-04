@@ -1,4 +1,4 @@
-// The Songs page (the song list and the song's details), the selected note's panel and legend (shown on Practice) and the
+// The Songs page (the song list and the song's details), the selected note's panel (shown on Practice) and the
 // open song (open, poll, editSong). Reloads automatically when the agent (john-mcp) changes a song.
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "gui.hpp"
@@ -101,7 +101,6 @@ void noteDetails(App& a) {
   Song& s = *a.song;
   const Instrument me = myInstrument(a.set);
   const bool whistle = me.hints && a.set.hints;
-  const std::string written = writtenFor(instrumentOf(s), deletedName(s));
   if (a.sel >= 0 && a.sel < (int)s.events.size() && s.events[a.sel].kind == Kind::Note) {
     Event& e = s.events[a.sel];
     ImGui::Text(tr("Note #%d: %s, %s"), a.sel, noteName(spell(s.key, e.midi)).c_str(), durationName(e).c_str());
@@ -126,33 +125,6 @@ void noteDetails(App& a) {
     ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", tr("Click a note to see and edit its techniques."));
     ImGui::PopTextWrapPos();
-  }
-
-  ImGui::Separator();
-  if (ImGui::CollapsingHeader(L("Legend").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
-    if (whistle) ImGui::TextWrapped("%s", tr("Fingering chart: top three holes = left hand, bottom three = right hand. Filled = covered, empty = open, half = half-covered. + = blow harder (second octave)."));
-    // marks my instrument can't play are hidden (#86): say how many, and let them all be shown
-    if (int n = a.set.allMarks ? 0 : hiddenMarks(s, me)) {
-      ImGui::TextColored({0.95f, 0.55f, 0.15f, 1}, "%s", (n == 1 ? trf("1 %s ornament hidden", written.c_str()) : trf("%d %s ornaments hidden", n, written.c_str())).c_str());
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Your %s doesn't play them. The song keeps them: hover a note to see its marks."), instName(me).c_str());
-    }
-    ImGui::Checkbox(L("Show all marks").c_str(), &a.set.allMarks);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Show every technique mark of the song, also those your instrument doesn't play"));
-    if (std::any_of(s.events.begin(), s.events.end(), [](const Event& e) { return !e.lyric.empty(); }))
-      ImGui::Checkbox(L("Show lyrics").c_str(), &a.set.lyrics);
-    const bool breathes = std::count(me.techniques.begin(), me.techniques.end(), "breath") > 0;
-    for (auto& t : a.techs) {
-      if (!a.set.allMarks && marks({t.id}, me).shown != std::vector<std::string>{t.id}) continue;  // never on my sheet
-      const bool lift = t.id == "breath" && !breathes && !a.set.allMarks;  // the same mark ends a phrase on a fiddle or piano
-      ImGui::TextColored({0.95f, 0.55f, 0.15f, 1}, "%-4s", t.symbol.c_str());
-      ImGui::SameLine();
-      ImGui::Text("%s", lift ? tr("Phrase end (lift)") : t.name.c_str());
-      ImGui::Indent();
-      ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-      ImGui::TextWrapped("%s", lift ? tr("End of a phrase: lift off for a moment after this note before going on.") : t.description.c_str());
-      ImGui::PopStyleColor();
-      ImGui::Unindent();
-    }
   }
 }
 

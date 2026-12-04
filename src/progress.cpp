@@ -66,6 +66,24 @@ RunSummary summarize(const Song& s, const std::vector<NoteResult>& notes) {
   return r;
 }
 
+std::vector<NoteResult> runNotes(const Song& s, const std::vector<int>& order, const std::vector<NoteResult>& byEvent,
+                                 const Instrument& player) {
+  std::vector<NoteResult> out;
+  size_t end = 0;  // just after the last graded note
+  for (int ev : order) {
+    if (ev < 0 || ev >= (int)s.events.size() || ev >= (int)byEvent.size()) continue;
+    const Event& e = s.events[ev];
+    if (e.kind != Kind::Note || tiedFrom(s, ev) || !player.plays(e.midi)) continue;
+    if (out.empty() && byEvent[ev].grade == NoteGrade::None) continue;  // before the run started
+    NoteResult r = byEvent[ev];
+    r.ev = ev;
+    out.push_back(r);
+    if (r.grade != NoteGrade::None) end = out.size();
+  }
+  out.resize(end);
+  return out;
+}
+
 // "Bar 3" or "Bars 3, 7, 12" (at most four, then "...")
 static std::string barsText(const std::vector<int>& bars) {
   if (bars.size() == 1) return trf("Bar %d", bars[0]);
@@ -75,8 +93,11 @@ static std::string barsText(const std::vector<int>& bars) {
   return trf("Bars %s", list.c_str());
 }
 
-std::vector<std::string> coachTips(const Song& s, const RunSummary& r, const Instrument& in, int max) {
+std::vector<std::string> coachTips(const Song& s, const RunSummary& r, const Instrument& in, int max,
+                                   std::vector<TipKind>* kinds) {
   std::vector<std::string> tips;
+  std::vector<TipKind> kind;  // what each tip is about
+  auto add = [&](TipKind k, const std::string& tip) { tips.push_back(tip), kind.push_back(k); };
   const bool whistle = in.hints;  // tin whistle fingering charts: whistle advice
   auto name = [&](int midi) { return noteName(spell(s.key, midi)); };
   auto letters = [](std::string n) { while (!n.empty() && isdigit((unsigned char)n.back())) n.pop_back(); return n; };
@@ -105,36 +126,37 @@ std::vector<std::string> coachTips(const Song& s, const RunSummary& r, const Ins
                                                 : trf("Half-cover hole %d (counting from the top).", hole + 1);
       tip += " " + hint;
     }
-    tips.push_back(tip);
+    add(TipKind::Wrong, tip);
   } else if (r.wrong) {
-    tips.push_back(trf("%s: wrong notes. Play those bars slowly first.",
+    add(TipKind::Wrong, trf("%s: wrong notes. Play those bars slowly first.",
                        barsText(bars([](auto& p) { return p.grade == NoteGrade::Wrong; })).c_str()));
   }
 
   if (const RunProblem* p = first(NoteGrade::Octave)) {
     const bool up = p->heard > want(*p);
     const std::string n = letters(name(want(*p)));
-    tips.push_back(whistle ? up ? trf("Bar %d: the %s jumped up an octave. Blow a little softer on low notes.", p->bar, n.c_str())
+    add(TipKind::Octave, whistle ? up ? trf("Bar %d: the %s jumped up an octave. Blow a little softer on low notes.", p->bar, n.c_str())
                                 : trf("Bar %d: the %s came out an octave low. Blow a little harder for high notes.", p->bar, n.c_str())
                            : up ? trf("Bar %d: the %s came out an octave high.", p->bar, n.c_str())
                                 : trf("Bar %d: the %s came out an octave low.", p->bar, n.c_str()));
   } else if (r.octave) {
     const std::string b = barsText(bars([](auto& p) { return p.grade == NoteGrade::Octave; }));
-    tips.push_back(whistle ? trf("%s: notes in the wrong octave. Gentle air for low notes, faster air for high ones.", b.c_str())
+    add(TipKind::Octave, whistle ? trf("%s: notes in the wrong octave. Gentle air for low notes, faster air for high ones.", b.c_str())
                            : trf("%s: notes came out an octave off.", b.c_str()));
   }
 
   if (r.missed)
-    tips.push_back(trf("%s: some notes weren't heard. Play a little louder or closer to the mic.",
+    add(TipKind::Missed, trf("%s: some notes weren't heard. Play a little louder or closer to the mic.",
                        barsText(bars([](auto& p) { return p.grade == NoteGrade::None; })).c_str()));
   if (r.shortHeld)
-    tips.push_back(trf("%s: you let go of notes early. Keep long notes going for all their beats.",
+    add(TipKind::Short, trf("%s: you let go of notes early. Keep long notes going for all their beats.",
                        barsText(bars([](auto& p) { return p.hold == Hold::Short; })).c_str()));
   if (r.longHeld)
-    tips.push_back(trf("%s: some notes were held too long. Move on when their beats are up.",
+    add(TipKind::Long, trf("%s: some notes were held too long. Move on when their beats are up.",
                        barsText(bars([](auto& p) { return p.hold == Hold::Long; })).c_str()));
-  if (r.notes && r.problems.empty()) tips.push_back(tr("Every note was right. Try it a little faster."));
-  if ((int)tips.size() > max) tips.resize(std::max(0, max));
+  if (r.notes && r.problems.empty()) add(TipKind::Praise, tr("Every note was right. Try it a little faster."));
+  if ((int)tips.size() > max) tips.resize(std::max(0, max)), kind.resize(tips.size());
+  if (kinds) *kinds = kind;
   return tips;
 }
 

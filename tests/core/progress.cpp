@@ -50,6 +50,11 @@ TEST(run_summary) {
     assert(tips[2] == "Bar 2: some notes weren't heard. Play a little louder or closer to the mic.");
     assert(tips[3] == "Bar 2: you let go of notes early. Keep long notes going for all their beats.");
     assert(coachTips(s, r, whistle).size() == 3 && coachTips(s, r, whistle, 0).empty());
+    std::vector<TipKind> kinds;  // the coach's badges, one per tip
+    coachTips(s, r, whistle, 10, &kinds);
+    assert((kinds == std::vector<TipKind>{TipKind::Wrong, TipKind::Octave, TipKind::Missed, TipKind::Short}));
+    coachTips(s, r, whistle, 2, &kinds);
+    assert(kinds.size() == 2);
     tips = coachTips(s, r, violin);
     assert(tips[0] == "Bar 2: that B came out as A." && tips[1] == "Bar 2: the A came out an octave high.");
     assert(setLanguage("pt-BR"));
@@ -78,6 +83,29 @@ TEST(run_summary) {
     assert(g.score == 100 && g.problems.empty() && coachTips(s, g, violin) == std::vector<std::string>{"Every note was right. Try it a little faster."});
     RunSummary none = summarize(s, {});
     assert(none.notes == 0 && none.score == 0 && none.bars.empty() && coachTips(s, none, whistle).empty());
+    coachTips(s, g, violin, 3, &kinds);
+    assert(kinds == std::vector<TipKind>{TipKind::Praise});
+}
+
+  // the notes a run covered: played notes in performance order, from the first graded to the last
+TEST(run_notes) {
+    Song s = importAbc("X:1\nT:t\nM:4/4\nL:1/4\nK:D\nD E- E z|F G A B|]\n").song;
+    auto order = playOrder(s);
+    auto ev = noteEvents(s);  // D E E(tied) F# G A B
+    std::vector<NoteResult> by(s.events.size());
+    assert(runNotes(s, order, by, *findInstrument("whistle")).empty());  // nothing graded
+    by[ev[1]].grade = NoteGrade::Good, by[ev[1]].hold = holdLength(2, 60, 2);
+    by[ev[2]].grade = NoteGrade::Good;     // the tied E keeps its note's grade: not a note of its own
+    by[ev[5]].grade = NoteGrade::Wrong, by[ev[5]].heard = 71;
+    auto run = runNotes(s, order, by, *findInstrument("whistle"));
+    assert(run.size() == 4 && run[0].ev == ev[1] && run[0].hold && run[1].ev == ev[3] && run[1].grade == NoteGrade::None);
+    assert(run[3].ev == ev[5] && run[3].heard == 71);  // D before the run and B after it are left out
+    RunSummary r = summarize(s, run);
+    assert(r.notes == 4 && r.good == 1 && r.missed == 2 && r.wrong == 1);
+    // notes my instrument can't play aren't the player's to play
+    Instrument tiny = *findInstrument("whistle");
+    tiny.low = tiny.high = s.events[ev[1]].midi;  // only E
+    assert(runNotes(s, order, by, tiny).size() == 1);
 }
 
   // progress.json: best, last scores, plays and day per song and instrument; practice days; recent songs

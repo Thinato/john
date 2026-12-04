@@ -71,7 +71,7 @@ static void writeSnapshot(const char* snapshot, int w, int h) {
 
 // JOHN_SNAPSHOT_* (dev aid, read once and only with JOHN_SNAPSHOT): the state to snapshot, set without clicking.
 // How to snapshot each window: kb/notes/gui-snapshot-convert-full-image.md, scripts/snap.sh.
-struct Snap { int frames = 5, cursor = -1; std::vector<float> mic, level; };
+struct Snap { int frames = 5, cursor = -1; std::vector<float> mic, level; std::optional<std::vector<int>> review; };
 
 // JOHN_SNAPSHOT_PAGE's words, in Screen order
 static const char* PAGES[] = {"home", "songs", "practice", "lessons", "import", "settings"};
@@ -97,6 +97,8 @@ static Snap snapSetup(App& a) {
     if (w == "settings") a.page = Screen::Settings;
     else if (w == "range-test") a.showRange = true, a.rangeFrom = myInstrument(a.set), a.page = Screen::Settings;
     else if (w == "add-instrument") a.addingInstrument = true, a.settingsSection = 0, a.page = Screen::Settings;
+    else if (w.rfind("techniques", 0) == 0)  // Practice's Techniques card, for the note techniques:<event>
+      a.showTechniques = true, a.sel = w.size() > 11 ? std::atoi(w.c_str() + 11) : -1, a.page = Screen::Practice;
     else if (w == "import") a.page = Screen::Import;
     else if (w == "instruments") a.switcherOpen = true, a.page = Screen::Songs;  // the Playing on popup
 #ifndef __EMSCRIPTEN__
@@ -134,6 +136,11 @@ static Snap snapSetup(App& a) {
   for (auto& v : list(env("JOHN_SNAPSHOT_LEVEL"))) sn.level.push_back(std::strtof(v.c_str(), nullptr));
   if (!sn.level.empty()) a.listen = true;  // the meter, without opening the mic
   if (a.listen && !a.showRange) a.page = Screen::Practice;  // the transport shows the mic
+  if (std::getenv("JOHN_SNAPSHOT_REVIEW")) {  // the end-of-run review; the values are the last scores before it
+    sn.review.emplace();
+    for (auto& v : list(env("JOHN_SNAPSHOT_REVIEW"))) if (isdigit((unsigned char)v[0])) sn.review->push_back(std::atoi(v.c_str()));
+    a.page = Screen::Practice;
+  }
   if (auto pg = env("JOHN_SNAPSHOT_PAGE"); !pg.empty()) {
     auto it = std::find(std::begin(PAGES), std::end(PAGES), pg);
     if (it != std::end(PAGES)) a.page = Screen(it - std::begin(PAGES));
@@ -146,20 +153,42 @@ static Snap snapSetup(App& a) {
 // on the k-th note played (graded like play-along, 0 = silence), the last one is what it hears now.
 static void snapFrame(App& a, const Snap& sn) {
   if (sn.cursor >= 0) a.cursor = sn.cursor;
+  if (sn.review && a.song && !a.review) {  // a made-up run of the open song in wait for me: some wrong notes, octaves, short holds
+    std::vector<NoteResult> run;
+    for (int k = 0; k < (int)a.order.size(); k++) {
+      const int ev = a.order[k];
+      const Event& e = a.song->events[ev];
+      if (e.kind != Kind::Note || tiedFrom(*a.song, ev)) continue;
+      const int n = (int)run.size();
+      const double beats = noteBeats(*a.song, a.order, k);
+      NoteResult r{ev, n % 9 == 4 ? NoteGrade::Wrong : n % 13 == 7 ? NoteGrade::Octave : NoteGrade::Good};
+      r.heard = r.grade == NoteGrade::Wrong ? e.midi - 2 : r.grade == NoteGrade::Octave ? e.midi + 12 : 0;
+      r.hold = holdLength(beats, a.bpm, beats * 60 / a.bpm * (n % 6 == 5 ? 0.6 : 1));
+      run.push_back(r);
+    }
+    SongProgress before;
+    before.last = *sn.review, before.plays = (int)before.last.size();
+    for (int s : before.last) before.best = std::max(before.best, s);
+    showReview(a, summarize(*a.song, run), before);
+  }
   if (!a.listen || sn.mic.empty() || !a.song) return;
   const Instrument me = myInstrument(a.set);
   auto heard = [&](float hz) { return hz > 0 ? (float)writtenMidiFromFreq(hz, me.octave) : 0.0f; };
   size_t k = 0;
   App::Grade g = App::None;
+  int hm = 0;
   for (int ev : a.order) {
     const Event& e = a.song->events[ev];
     if (e.kind != Kind::Note) continue;
     if (!tiedFrom(*a.song, ev)) {  // a tied note keeps the grade of the note it continues
       if (k == sn.mic.size()) break;
-      MicNote m = judgeNote(heard(sn.mic[k++]), e.midi, a.set.tolerance, me);
+      const float h = heard(sn.mic[k++]);
+      MicNote m = judgeNote(h, e.midi, a.set.tolerance, me);
       g = m == MicNote::Right ? App::Good : m == MicNote::Octave ? App::Octave : App::Miss;
+      hm = g == App::Good || h == 0 ? 0 : (int)std::lround(h);
     }
     a.grades[ev] = g;
+    a.heardMidi[ev] = hm;  // what was played instead, for the coach's tips
   }
   a.heard = heard(sn.mic.back());
 }
