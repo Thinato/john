@@ -106,6 +106,30 @@ TEST(run_notes) {
     Instrument tiny = *findInstrument("whistle");
     tiny.low = tiny.high = s.events[ev[1]].midi;  // only E
     assert(runNotes(s, order, by, tiny).size() == 1);
+    // whole: from the first note played to the last (only then it counts for the best score)
+    const Instrument whistle = *findInstrument("whistle");
+    assert(!wholeRun(s, order, run, whistle) && !wholeRun(s, order, {}, whistle));
+    by[ev[0]].grade = NoteGrade::Good;
+    assert(!wholeRun(s, order, runNotes(s, order, by, whistle), whistle));  // from the start, not to the end
+    by[ev[6]].grade = NoteGrade::Octave;
+    auto all = runNotes(s, order, by, whistle);
+    assert(all.size() == 6 && wholeRun(s, order, all, whistle));  // the notes between, missed or not, are in it
+    by[ev[0]].grade = NoteGrade::None;
+    assert(!wholeRun(s, order, runNotes(s, order, by, whistle), whistle));  // to the end, not from the start
+}
+
+  // the held note's clock: a stray frame (an octave slip, a cut, a dropout) doesn't end it, HOLD_RELEASE in a row does
+TEST(hold_timer) {
+    HoldTimer h{0.08};  // first heard right 80 ms ago
+    for (int i = 0; i < 10; i++) assert(h.frame(true, 0.01));
+    assert(std::abs(h.seconds - 0.18) < 1e-9);
+    assert(h.frame(false, 0.016) && std::abs(h.seconds - 0.18) < 1e-9);  // one stray frame: still held
+    assert(h.frame(true, 0.01) && std::abs(h.seconds - 0.206) < 1e-9);   // and the gap counts as held
+    assert(h.frame(false, 0.02) && h.frame(false, 0.02));
+    assert(!h.frame(false, 0.02));                                        // 60 ms without it: let go
+    assert(std::abs(h.seconds - 0.206) < 1e-9);                           // held until it was last heard
+    HoldTimer exact;
+    assert(exact.frame(false, 0.025) && !exact.frame(false, 0.025));      // exactly HOLD_RELEASE ends it
 }
 
   // progress.json: best, last scores, plays and day per song and instrument; practice days; recent songs
@@ -122,6 +146,14 @@ TEST(progress_file) {
     assert(songProgress(p, "a", "violin") == SongProgress{} && songProgress(p, "b", "whistle") == SongProgress{});
     recordRun(p, "b", "violin", run, "2026-12-01");
     assert((p.days == std::vector<std::string>{"2026-12-01", "2026-12-03"}));  // sorted, each once
+    // a partial run (not from the first note to the last) marks the day and the recent songs, not the scores
+    Progress q = p;
+    RunSummary part = run;
+    part.whole = false, part.score = 100;
+    recordRun(q, "a", "whistle", part, "2026-12-04");
+    assert(songProgress(q, "a", "whistle") == a && q.days.back() == "2026-12-04" && q.recent[0] == "a");
+    recordRun(q, "d", "whistle", part, "2026-12-04");
+    assert(!q.songs.count("d") && q.recent[0] == "d");
     assert((p.recent == std::vector<std::string>{"b", "a"}));
     songOpened(p, "a");
     songOpened(p, "c");
