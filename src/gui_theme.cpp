@@ -15,6 +15,7 @@ static const Palette DARK = {
   hex(0xF7F3EA), hex(0x2A2724),
   hex(0x86C95A), hex(0x5C9638), hex(0x14210C), hex(0xA8DB7F), hex(0x2F3A26),
   hex(0x2F8A3B), hex(0xF0A23B), hex(0xD9574B), hex(0xF2C14E),
+  hex(0x9FD0F2), hex(0x2C3E4E),
 };
 static const Palette LIGHT = {
   hex(0xE9E2D6), hex(0xF4EFE6), hex(0xFFFCF6), hex(0xE6DED1), hex(0xD9D0C2),
@@ -23,11 +24,12 @@ static const Palette LIGHT = {
   hex(0xF7F3EA), hex(0x2A2724),
   hex(0x86C95A), hex(0x5C9638), hex(0x14210C), hex(0x3F7A22), hex(0xDDEFCB),
   hex(0x2F8A3B), hex(0xB8700F), hex(0xC2453A), hex(0xB8860B),
+  hex(0x2B6A99), hex(0xD5E6F2),
 };
 static const Palette* gPal = &DARK;
 const Palette& pal() { return *gPal; }
 
-static ImU32 mix(ImU32 a, ImU32 b, float t) {
+ImU32 mix(ImU32 a, ImU32 b, float t) {
   ImVec4 x = ImGui::ColorConvertU32ToFloat4(a), y = ImGui::ColorConvertU32ToFloat4(b);
   return ImGui::ColorConvertFloat4ToU32(x + (y - x) * t);
 }
@@ -141,6 +143,8 @@ static const std::pair<const char*, unsigned> ICONS[] = {
   {"file-music", 0xe55e}, {"folder", 0xe0d7}, {"image", 0xe0f6}, {"audio-lines", 0xe55a}, {"languages", 0xe0fe},
   {"volume-2", 0xe1ab}, {"sun", 0xe178}, {"moon", 0xe11e}, {"metronome", 0xe6bc}, {"info", 0xe0f9},
   {"triangle-alert", 0xe193}, {"rotate-ccw", 0xe148}, {"headphones", 0xe0f1}, {"list-music", 0xe2e0},
+  {"ellipsis", 0xe0b6}, {"guitar", 0xe55f}, {"piano", 0xe561}, {"mic-vocal", 0xe349}, {"arrow-up-right", 0xe04d},
+  {"skip-back", 0xe15f}, {"clock", 0xe087}, {"mic-off", 0xe119},
 };
 
 void drawIcon(ImDrawList* dl, const char* name, ImVec2 center, float size, ImU32 c) {

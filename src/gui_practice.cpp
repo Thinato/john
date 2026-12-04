@@ -1,5 +1,7 @@
-// The Practice page: playback and practice (the transport bar, the mic, wait-for-me and play-along grading), the score
-// and its side panel.
+// The Practice page (#24): the header, the score, the transport card (playback, mode, tempo, sound, the mic meter), the
+// coach panel (play now, hearing, hold it, tips) and the end-of-run review. Also the mic, wait-for-me and play-along
+// grading, and the hold length of each note in wait for me (holdLength(), progress.cpp).
+#define IMGUI_DEFINE_MATH_OPERATORS
 #include "gui.hpp"
 #include <algorithm>
 #include <cmath>
@@ -31,17 +33,23 @@ static int startOrder(const App& a) {  // the selected note's first position in 
   return 0;
 }
 
-static void resetPractice(App& a) {
-  a.grades.assign(a.song->events.size(), App::None);
+static void resetPractice(App& a) {  // a new run: no marks, no holds
+  const size_t n = a.song->events.size();
+  a.grades.assign(n, App::None);
+  a.holds.assign(n, std::nullopt);
+  a.heardMidi.assign(n, 0);
   a.waitK = firstNoteFrom(a, startOrder(a));
   a.stable = 0;
   a.needRelease = false;
+  a.holdK = -1, a.holdFor = 0, a.wrongMidi = 0, a.wrongFor = 0;
+  a.heardTally.clear();
 }
 
 static void startPlayback(App& a, int fromOrder, bool countIn) {
   a.playFrom = fromOrder;
   a.gradeVi = 0;
   a.frames = a.hits = a.octs = 0;
+  a.heardTally.clear();
   a.audio.play(perform(*a.song, a.bpm, fromOrder, countIn, a.set.sound, myInstrument(a.set)));
 }
 
@@ -52,12 +60,113 @@ static void restartHere(App& a) {  // restart playback at the current note, e.g.
   startPlayback(a, from, false);
 }
 
+static void setMic(App& a, bool on) {
+  if (on == a.listen) return;
+  a.listen = on && a.audio.startMic();
+  if (!a.listen) a.audio.stopMic();
+  a.silentFor = 0;
+  a.micLast = a.audio.micSamples(), a.level = 0, a.peak = {}, a.hints = {}, a.noiseTake.reset();  // the mic may already be open (Find my range)
+}
+
+// The notes the run covered so far (runNotes(), progress.cpp), from the marks on the sheet.
+static std::vector<NoteResult> runSoFar(const App& a) {
+  std::vector<NoteResult> by(a.song->events.size());
+  for (size_t i = 0; i < by.size() && i < a.grades.size(); i++) {
+    const App::Grade g = a.grades[i];
+    by[i].grade = g == App::Good ? NoteGrade::Good : g == App::Octave ? NoteGrade::Octave : g == App::Miss ? NoteGrade::Wrong : NoteGrade::None;
+    if (i < a.heardMidi.size()) by[i].heard = a.heardMidi[i];
+    if (i < a.holds.size()) by[i].hold = a.holds[i];
+  }
+  return runNotes(*a.song, a.order, by, myInstrument(a.set));
+}
+
+void showReview(App& a, const RunSummary& r, const SongProgress& before) {
+  a.review = r;
+  a.reviewBefore = before;
+  a.reviewTips = coachTips(*a.song, r, myInstrument(a.set), 3, &a.reviewKinds);
+}
+
+static void finishHold(App& a) {  // the held note stopped: its length, on the notes tied onto it too
+  if (a.holdK < 0) return;
+  const HoldResult h = holdLength(noteBeats(*a.song, a.order, a.holdK), a.bpm, a.holdFor);
+  int k = a.holdK;
+  do a.holds[a.order[k]] = h;
+  while (++k < (int)a.order.size() && tiedFromPrev(a, k));
+  a.holdK = -1;
+}
+
+static void endRun(App& a) {  // the song finished or the player stopped: record the run and show the review
+  finishHold(a);
+  const std::vector<NoteResult> notes = runSoFar(a);
+  if (notes.empty()) return;
+  const RunSummary r = summarize(*a.song, notes);
+  const SongProgress before = songProgress(a.progress, a.current, a.set.instrument);
+  recordRun(a.progress, a.current, a.set.instrument, r, today());
+  try { saveProgress(a.progress); } catch (const std::exception&) {}
+  showReview(a, r, before);
+}
+
+// A run: Wait for me listens (the cursor waits on each note), Play along plays and listens, Listen only plays.
+static bool running(const App& a) { return a.mode == App::Wait ? a.listen : a.audio.playing(); }
+static void startRun(App& a) {
+  a.review.reset();
+  resetPractice(a);
+  if (a.mode != App::Listen) setMic(a, true);
+  if (a.mode != App::Wait) startPlayback(a, startOrder(a), a.set.countIn);
+}
+static void stopRun(App& a) {
+  a.audio.stop();
+  setMic(a, false);
+  endRun(a);
+}
+
+// Wait for me, each frame with the mic on: the hold of the note just played, then the note the cursor waits on.
+static void waitForMe(App& a, float dt, float recent, const Instrument& me) {
+  auto cents = [&](int midi) { return heardCents(a.heard, midi, me); };  // a voice: to the nearest octave of the note
+  // re-articulation: a cut (pitch jump), a tongued dip in level, or a real gap (2+ frames)
+  a.dropFrames = a.heard == 0 ? a.dropFrames + 1 : 0;
+  auto released = [&](int midi) { return (a.heard > 0 && std::abs(cents(midi)) > 100) || (a.held > 0 && recent < a.held * 0.4f) || a.dropFrames >= 2; };
+  if (a.holdK >= 0) {  // held from when it was first heard right until it stops or changes
+    if (released(a.song->events[a.order[a.holdK]].midi)) finishHold(a);
+    else a.holdFor += dt;
+  }
+  if (a.waitK >= (int)a.order.size()) {  // the last note played: the run ends when it stops
+    if (a.holdK < 0) stopRun(a);
+    if (a.heard > 0) a.held += (recent - a.held) * 0.2f;
+    return;
+  }
+  const int ev = a.order[a.waitK];
+  const Event& e = a.song->events[ev];
+  a.cursor = ev;
+  const MicNote m = judgeNote(a.heard, e.midi, a.set.tolerance, me);
+  if (released(e.midi)) a.needRelease = false;
+  if (a.heard > 0) a.held += (recent - a.held) * 0.2f;
+  // another note held steadily (a quarter second) before the right one: the first try counts, for the review
+  const int heardM = a.heard > 0 ? (int)std::lround(a.heard) : 0;
+  if (heardM && m != MicNote::Right && a.holdK < 0 && a.grades[ev] == App::None) {
+    a.wrongFor = heardM == a.wrongMidi ? a.wrongFor + dt : 0;
+    a.wrongMidi = heardM;
+    if (a.wrongFor >= 0.25) gradeWithTies(a, a.waitK, m == MicNote::Octave ? App::Octave : App::Miss), a.heardMidi[ev] = heardM;
+  } else a.wrongFor = 0, a.wrongMidi = 0;
+  if (m == MicNote::Right && !a.needRelease) {
+    a.stable += dt;
+    if (a.stable >= 0.08) {
+      finishHold(a);
+      if (a.grades[ev] == App::None) gradeWithTies(a, a.waitK, App::Good);
+      a.holdK = a.waitK, a.holdFor = a.stable;  // the hold started when it was first heard right
+      a.waitK = firstNoteFrom(a, a.waitK + 1);
+      a.needRelease = a.waitK < (int)a.order.size() && sameHeard(a.song->events[a.order[a.waitK]].midi, e.midi, me);  // a singer's octave leap too
+      a.stable = 0;
+    }
+  } else a.stable = 0;
+}
+
 void practiceUpdate(App& a, float dt) {
   if (!a.song) { a.audio.stop(); a.practiceFor.clear(); return; }
   auto order = playOrder(*a.song);
   if (a.practiceFor != a.current || order != a.order || a.grades.size() != a.song->events.size()) {  // new or edited song
     a.audio.stop();
-    if (a.practiceFor != a.current) a.bpm = a.song->tempo ? (float)a.song->tempo : (float)a.set.tempo;
+    if (a.practiceFor != a.current) a.bpm = a.song->tempo ? (float)a.song->tempo : (float)a.set.tempo, a.review.reset();
     a.practiceFor = a.current;
     a.order = std::move(order);
     a.cursor = -1;
@@ -93,7 +202,6 @@ void practiceUpdate(App& a, float dt) {
       if (a.noiseTake->done()) a.set.gate = a.noiseTake->gate(), a.noiseTake.reset(), a.hints = {};
     } else a.hints.update(level, a.set.gate, hz > 0, std::min<long long>(fresh, n), a.audio.micRate());  // a long gap isn't this window's
   }
-  auto cents = [&](int midi) { return heardCents(a.heard, midi, me); };  // a voice: to the nearest octave of the note
 
   int prevCursor = a.cursor;
   a.cursor = -1;
@@ -105,9 +213,15 @@ void practiceUpdate(App& a, float dt) {
       double tl = t - a.set.latencyMs / 1000.0;
       while (a.gradeVi < p.voices.size() && tl >= p.voices[a.gradeVi].start + p.voices[a.gradeVi].dur) {
         const Voice& v = p.voices[a.gradeVi];
-        if (a.frames > 0 && v.ord >= 0 && v.ord < (int)a.order.size())
-          gradeWithTies(a, v.ord, a.hits * 2 >= a.frames ? App::Good : a.octs * 2 >= a.frames ? App::Octave : App::Miss);
+        if (a.frames > 0 && v.ord >= 0 && v.ord < (int)a.order.size()) {
+          const App::Grade g = a.hits * 2 >= a.frames ? App::Good : a.octs * 2 >= a.frames ? App::Octave : App::Miss;
+          gradeWithTies(a, v.ord, g);
+          int heard = 0, most = 0;  // what was played instead: the wrong note heard most often
+          for (auto [midi, n] : a.heardTally) if (midi != v.midi && n > most) heard = midi, most = n;
+          a.heardMidi[a.order[v.ord]] = g == App::Good ? 0 : heard;
+        }
         a.frames = a.hits = a.octs = 0;
+        a.heardTally.clear();
         a.gradeVi++;
       }
       if (a.gradeVi < p.voices.size()) {
@@ -117,190 +231,721 @@ void practiceUpdate(App& a, float dt) {
           MicNote m = judgeNote(a.heard, v.midi, a.set.tolerance, me);
           a.hits += m == MicNote::Right;
           a.octs += m == MicNote::Octave;
+          if (a.heard > 0) a.heardTally[(int)std::lround(a.heard)]++;
         }
       }
     }
   } else {
-    if (a.audio.performance().length > 0) a.audio.stop();  // finished
-    if (a.listen && a.mode == App::Wait && a.waitK < (int)a.order.size()) {
-      const Event& e = a.song->events[a.order[a.waitK]];
-      a.cursor = a.order[a.waitK];
-      bool right = judgeNote(a.heard, e.midi, a.set.tolerance, me) == MicNote::Right;
-      // re-articulation for repeated notes: a cut (pitch jump), a tongued dip in level, or a real gap (2+ frames)
-      a.dropFrames = a.heard == 0 ? a.dropFrames + 1 : 0;
-      if ((a.heard > 0 && std::abs(cents(e.midi)) > 100) || (a.held > 0 && recent < a.held * 0.4f) || a.dropFrames >= 2)
-        a.needRelease = false;
-      if (a.heard > 0) a.held += (recent - a.held) * 0.2f;
-      if (right && !a.needRelease) {
-        a.stable += dt;
-        if (a.stable >= 0.08) {
-          gradeWithTies(a, a.waitK, App::Good);
-          a.waitK = firstNoteFrom(a, a.waitK + 1);
-          a.needRelease = a.waitK < (int)a.order.size() && sameHeard(a.song->events[a.order[a.waitK]].midi, e.midi, me);  // a singer's octave leap too
-          a.stable = 0;
-        }
-      } else a.stable = 0;
+    if (a.audio.performance().length > 0) {  // finished
+      a.audio.stop();
+      if (a.mode == App::PlayAlong && a.listen) stopRun(a);
     }
+    if (a.listen && a.mode == App::Wait) waitForMe(a, dt, recent, me);
   }
   if (a.cursor < 0 && prevCursor >= 0) a.cursorSys = -1;
 }
 
-// Text at the end of the mic row (after SameLine), on the next line when the row has no room left, wrapped.
-static void rowText(ImVec4 col, const std::string& text) {
-  if (ImGui::CalcTextSize(text.c_str()).x > ImGui::GetContentRegionAvail().x) ImGui::NewLine();
-  ImGui::PushStyleColor(ImGuiCol_Text, col);
-  ImGui::TextWrapped("%s", text.c_str());
+// ---------------- small drawing helpers ----------------
+constexpr float PI = 3.14159265f;
+static ImDrawList* dl() { return ImGui::GetWindowDrawList(); }
+static ImU32 col(ImU32 c) { return ImGui::GetColorU32(c); }  // faded inside BeginDisabled()
+
+// Note names with real accidentals, like the mockups: "F♯4", "B♭"
+static std::string pretty(const std::string& name) {
+  std::string out;
+  for (char c : name) out += c == '#' ? "♯" : c == 'b' ? "♭" : std::string(1, c);
+  return out;
+}
+static std::string noteLabel(const App& a, int midi, bool octave = true) {
+  std::string n = noteName(spell(a.song->key, midi));
+  if (!octave) while (!n.empty() && isdigit((unsigned char)n.back())) n.pop_back();
+  return pretty(n);
+}
+
+// Beats as the mockups write them: 1, 1½, ¾
+static std::string beatsText(double b) {
+  static const char* FRACTION[] = {"", "¼", "½", "¾"};
+  const int q = (int)std::lround(b * 4), whole = q / 4, part = q % 4;
+  return (whole || !part ? std::to_string(whole) : "") + FRACTION[part];
+}
+
+static void text(const std::string& s, float size, Weight w, ImU32 c) {
+  ImGui::PushFont(font(w), size);
+  ImGui::PushStyleColor(ImGuiCol_Text, c);
+  ImGui::TextUnformatted(s.c_str());
+  ImGui::PopStyleColor();
+  ImGui::PopFont();
+}
+static ImVec2 textSize(const std::string& s, float size, Weight w) { return font(w)->CalcTextSizeA(size, FLT_MAX, 0, s.c_str()); }
+static void textRight(const std::string& s, float size, Weight w, ImU32 c, float right) {  // ending at x = right
+  ImGui::SameLine(right - textSize(s, size, w).x - ImGui::GetWindowPos().x + ImGui::GetScrollX());
+  text(s, size, w, c);
+}
+
+// A small static pill (the song's key, meter, level; the hearing chip)
+static void tag(const std::string& label, ImU32 fg, ImU32 bg, const char* ic = nullptr) {
+  ImFont* f = font(ExtraBold);
+  const float fs = 13, h = 26, iw = ic ? 18 : 0;
+  const ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0, label.c_str()), o = ImGui::GetCursorScreenPos();
+  const float w = ts.x + 20 + iw;
+  ImGui::Dummy({w, h});
+  dl()->AddRectFilled(o, o + ImVec2(w, h), col(bg), h / 2);
+  if (ic) drawIcon(dl(), ic, {o.x + 17, o.y + h / 2}, 14, col(fg));
+  dl()->AddText(f, fs, {o.x + 10 + iw, o.y + (h - ts.y) / 2}, col(fg), label.c_str());
+}
+
+// A flat button with an optional icon; `on` shows it pressed in (the metronome)
+static float flatW(const std::string& label, const char* ic) { return textSize(label, 14, ExtraBold).x + 28 + (ic ? 26 : 0); }
+static bool flatButton(const char* id, const std::string& label, const char* ic, bool on = false, float h = ui::touch) {
+  const Palette& p = pal();
+  const float w = flatW(label, ic);
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  const bool pressed = ImGui::InvisibleButton(id, {w, h});
+  ImU32 face = on ? mix(p.panel, p.go, 0.3f) : p.raised;
+  if (ImGui::IsItemHovered()) face = mix(face, p.text, 0.08f);
+  const ImU32 ink = on ? p.goSoft : p.text;
+  dl()->AddRectFilled(o, o + ImVec2(w, h), col(face), ui::radiusSmall);
+  float x = o.x + 14;
+  if (ic) drawIcon(dl(), ic, {x + 9, o.y + h / 2}, 18, col(ink)), x += 26;
+  const ImVec2 ts = textSize(label, 14, ExtraBold);
+  dl()->AddText(font(ExtraBold), 14, {x, o.y + (h - ts.y) / 2}, col(ink), label.c_str());
+  return pressed;
+}
+
+// A coloured square badge in front of a tip or a review row: an icon, or a short text ("8", "!")
+static void badge(const char* ic, const char* txt, ImU32 fg, ImU32 bg, float size = 28) {
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  ImGui::Dummy({size, size});
+  dl()->AddRectFilled(o, o + ImVec2(size, size), col(bg), 8);
+  const ImVec2 c = o + ImVec2(size, size) * 0.5f;
+  if (ic) drawIcon(dl(), ic, c, size * 0.6f, col(fg));
+  else {
+    const ImVec2 ts = textSize(txt, 15, Black);
+    dl()->AddText(font(Black), 15, c - ts * 0.5f, col(fg), txt);
+  }
+}
+static void tipBadge(TipKind k) {
+  const Palette& p = pal();
+  switch (k) {
+    case TipKind::Wrong: badge(nullptr, "!", p.gold, mix(p.panel, p.gold, 0.22f)); break;
+    case TipKind::Octave: badge(nullptr, "8", p.octave, mix(p.panel, p.octave, 0.22f)); break;
+    case TipKind::Missed: badge("mic-off", nullptr, p.soft, p.raised); break;
+    case TipKind::Short: case TipKind::Long: badge("clock", nullptr, p.info, p.infoTint); break;
+    case TipKind::Praise: badge("check", nullptr, p.goSoft, p.goTint); break;
+  }
+}
+static void tips(const std::vector<std::string>& list, const std::vector<TipKind>& kinds) {
+  for (size_t i = 0; i < list.size(); i++) {
+    const float x = ImGui::GetCursorPosX();
+    tipBadge(i < kinds.size() ? kinds[i] : TipKind::Praise);
+    ImGui::SameLine(x + 38);
+    ImGui::PushTextWrapPos(0);
+    ImGui::PushStyleColor(ImGuiCol_Text, pal().soft);
+    ImGui::TextWrapped("%s", list[i].c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+  }
+}
+
+// A box in a lighter tone inside a card or the review (the mockups' inner panels)
+static void beginBox(const char* id) {
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, pal().raised);
+  ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, ui::radiusCard);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16, 16});
+  ImGui::BeginChild(id, {0, 0}, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
+  ImGui::PopStyleVar(2);
   ImGui::PopStyleColor();
 }
 
-// The mic level meter (#110), draw only: grey under the noise gate, green over it, a marker at the gate and the peak
-// tick. Click or drag moves the gate, the same setting as Settings > Noise gate.
+// A horizontal bar: track, then the filled part
+static void bar(float w, float h, float fill, ImU32 c) {
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  ImGui::Dummy({w, h});
+  dl()->AddRectFilled(o, o + ImVec2(w, h), col(pal().line), h / 2);
+  if (fill > 0) dl()->AddRectFilled(o, o + ImVec2(w * std::min(fill, 1.0f), h), col(c), h / 2);
+}
+
+// ---------------- the transport card ----------------
+// The mic level meter (#110): grey under the noise gate, green over it, a marker at the gate and the peak tick.
+// Click or drag moves the gate, the same setting as Settings > Noise gate.
 static void levelMeter(App& a, float w) {
-  const float h = ImGui::GetFrameHeight();
-  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const Palette& p = pal();
+  const float h = 20;
+  const ImVec2 o = ImGui::GetCursorScreenPos();
   ImGui::InvisibleButton("##level", {w, h});
-  if (ImGui::IsItemActive()) a.set.gate = gateAt((ImGui::GetIO().MousePos.x - p.x) / w);
+  if (ImGui::IsItemActive()) a.set.gate = gateAt((ImGui::GetIO().MousePos.x - o.x) / w);
   if (ImGui::IsItemHovered() || ImGui::IsItemActive())
     ImGui::SetTooltip(tr("Mic level. Sounds under the marker (noise gate, %.0f dB) are ignored: click or drag to move it, from -60 to -20 dB (also in Settings). The right third is the loud range."), levelDb(a.set.gate));
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  auto x = [&](float level) { return p.x + meterPos(level) * w; };
-  const float g = x(a.set.gate), l = x(a.level), pk = x(a.peak.peak), y0 = p.y + 4, y1 = p.y + h - 4;
-  const ImU32 grey = IM_COL32(130, 130, 130, 255), green = IM_COL32(70, 200, 90, 255);
-  dl->AddRectFilled(p, {p.x + w, p.y + h}, ImGui::GetColorU32(ImGuiCol_FrameBg), ImGui::GetStyle().FrameRounding);
-  dl->AddRectFilled({p.x, y0}, {std::min(l, g), y1}, grey);
-  if (l > g) dl->AddRectFilled({g, y0}, {l, y1}, green);
-  if (a.peak.peak > 0) dl->AddLine({pk, y0}, {pk, y1}, a.peak.peak > a.set.gate ? green : grey, 2);
-  const ImU32 ink = ImGui::GetColorU32(ImGuiCol_Text);
-  dl->AddLine({g, p.y + 1}, {g, p.y + h - 1}, ink, 2);
-  const float t = std::clamp(g, p.x + 4, p.x + w - 4);  // the triangle stays inside the meter
-  dl->AddTriangleFilled({t - 4, p.y}, {t + 4, p.y}, {t, p.y + 5}, ink);
+  auto x = [&](float level) { return o.x + meterPos(level) * w; };
+  const float g = x(a.set.gate), l = x(a.level), pk = x(a.peak.peak), y0 = o.y + 5, y1 = o.y + h - 5;
+  const ImU32 grey = mix(p.line, p.text, 0.3f);
+  dl()->AddRectFilled({o.x, y0}, {o.x + w, y1}, col(p.line), 5);
+  if (a.listen) {
+    dl()->AddRectFilled({o.x, y0}, {std::min(l, g), y1}, col(grey), 5);
+    if (l > g) dl()->AddRectFilled({g, y0}, {l, y1}, col(p.go));
+    if (a.peak.peak > 0) dl()->AddLine({pk, y0}, {pk, y1}, col(a.peak.peak > a.set.gate ? p.go : grey), 2);
+  }
+  dl()->AddRectFilled({g - 2, o.y}, {g + 2, o.y + h}, col(p.text), 2);
 }
 
 // SameLine when the next control (w px wide) fits in what's left of the row, otherwise it starts the next row (#112).
-// Returns the width to give it: w, or the whole row when even that is narrower.
-static float sameLineFits(float w) {
-  ImGui::SameLine();
-  if (w > ImGui::GetContentRegionAvail().x) ImGui::NewLine();
-  return std::min(w, ImGui::GetContentRegionAvail().x);
+// Controls are centred on the row's tallest one (the Play button). Returns false on a new row.
+struct Row { float top = 0; int n = 0; };
+static void place(Row& r, float w, float h) {
+  constexpr float rowH = 57;  // the primary button with its drop
+  if (r.n++) {
+    ImGui::SameLine(0, 12);
+    if (w > ImGui::GetContentRegionAvail().x) ImGui::NewLine(), r.top = ImGui::GetCursorPosY();
+  } else r.top = ImGui::GetCursorPosY();
+  ImGui::SetCursorPosY(r.top + (rowH - h) / 2);
 }
-static float buttonW(const std::string& label) { return ImGui::CalcTextSize(label.c_str(), nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2; }
-static float checkW(const std::string& label) { return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(label.c_str(), nullptr, true).x; }
 
 void transportBar(App& a) {
-  bool playing = a.audio.playing();
-  bool space = ImGui::IsKeyPressed(ImGuiKey_Space, false) && !ImGui::GetIO().WantTextInput;
-  if (ImGui::Button(("  " + std::string(playing ? tr("Stop") : tr("Play")) + "  ###play").c_str()) || space) {
-    if (playing) a.audio.stop();
-    else startPlayback(a, startOrder(a), a.set.countIn);
+  const Palette& p = pal();
+  Row row;
+  // back to start: a fresh run from the first note
+  place(row, ui::touch, ui::touch);
+  if (iconButton("##start", "skip-back", tr("Back to the start"))) {
+    a.sel = -1;
+    resetPractice(a);
+    if (a.audio.playing()) startPlayback(a, 0, a.set.countIn);
   }
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", a.set.countIn ? tr("Space. Starts from the selected note, after a one-bar count-in.") : tr("Space. Starts from the selected note."));
-  ImGui::SetNextItemWidth(sameLineFits(170));
-  ImGui::SliderFloat("##bpm", &a.bpm, 40, 220, tr("tempo %.0f"));
-  if (ImGui::IsItemDeactivatedAfterEdit() && playing) restartHere(a);  // with the new tempo
+  const bool on = running(a);
+  const bool space = ImGui::IsKeyPressed(ImGuiKey_Space, false) && !ImGui::GetIO().WantTextInput && !a.review;
+  place(row, 150, 57);
+  if (primaryButton(L(on ? "Pause" : "Play").c_str(), on ? "pause" : "play", 150) || space) on ? stopRun(a) : startRun(a);
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("%s", a.mode == App::Wait ? tr("Space. Listens from the selected note: the cursor waits until you play each note in tune.")
+                            : a.set.countIn ? tr("Space. Starts from the selected note, after a one-bar count-in.") : tr("Space. Starts from the selected note."));
+
+  // the mode: wait for me, play along, listen
+  const std::string modes[] = {tr("Wait for me"), tr("Play along"), tr("Listen")};
+  float modesW = 4 * 4;
+  for (auto& m : modes) modesW += textSize(m, 14, ExtraBold).x + 32;
+  place(row, modesW, 44);
+  int mode = a.mode;
+  if (segmented("mode", mode, {modes[0].c_str(), modes[1].c_str(), modes[2].c_str()})) {
+    a.audio.stop();  // a new mode drops the run
+    setMic(a, false);
+    a.mode = mode;
+    resetPractice(a);
+  }
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("%s", tr("Wait for me: the cursor waits on each note until you play it in tune.\nPlay along: play with the backing; notes turn green (right), red (wrong) or orange (wrong octave). Use headphones, or turn Melody off in More and follow the metronome.\nListen: John plays the tune, the mic stays off."));
+
+  // tempo
+  place(row, 36 * 2 + 64 + 16, 44);
+  ImGui::BeginGroup();
+  auto tempo = [&](const char* label, float step) {
+    ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+    ImGui::PushFont(font(Black), 20);
+    const bool pressed = ImGui::Button(label, {36, 36});
+    ImGui::PopFont();
+    ImGui::PopItemFlag();
+    if (pressed) {
+      a.bpm = std::clamp(std::round(a.bpm / 5) * 5 + step, 40.0f, 220.0f);
+      if (a.audio.playing()) restartHere(a);  // with the new tempo
+    }
+  };
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4);
+  tempo("−###slower", -5);
+  ImGui::SameLine(0, 8);
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  ImGui::Dummy({64, 36});
   if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Quarter notes per minute (song tempo: %s)"), a.song->tempo ? std::to_string(a.song->tempo).c_str() : tr("not set"));
+  const std::string bpm = std::to_string((int)std::lround(a.bpm));
+  const ImVec2 bs = textSize(bpm, 18, Black), ls = textSize(tr("BPM"), 11, ExtraBold);
+  dl()->AddText(font(Black), 18, {o.x + 32 - bs.x / 2, o.y - 1}, col(p.text), bpm.c_str());
+  dl()->AddText(font(ExtraBold), 11, {o.x + 32 - ls.x / 2, o.y + 21}, col(p.muted), tr("BPM"));
+  ImGui::SameLine(0, 8);
+  tempo("+###faster", 5);
+  ImGui::EndGroup();
+
+  // metronome, the sound John plays
+  place(row, flatW(tr("Metronome"), "metronome"), ui::touch);
+  if (flatButton("##metronome", tr("Metronome"), "metronome", a.set.metronome)) a.set.metronome = !a.set.metronome;
+  const bool playing = a.audio.playing();
   auto soundName = [&](const std::string& id) { return instName(id, a.set.whistle, a.set.harp); };
-  std::string songSound = trf("%s (mine)", instName(myInstrument(a.set)).c_str());
-  std::string soundLabel = trf("sound: %s", (a.set.sound.empty() ? songSound : soundName(a.set.sound)).c_str());
-  ImGui::SetNextItemWidth(sameLineFits(std::max(170.0f, ImGui::CalcTextSize(soundLabel.c_str()).x + ImGui::GetFrameHeight() + ImGui::GetStyle().FramePadding.x * 2)));  // longer in Portuguese
-  if (ImGui::BeginCombo("##sound", soundLabel.c_str())) {
-    if (ImGui::Selectable(songSound.c_str(), a.set.sound.empty())) { a.set.sound.clear(); if (playing) restartHere(a); }
+  const std::string mine = instName(myInstrument(a.set));
+  const std::string sound = trf("%s sound", (a.set.sound.empty() ? mine : soundName(a.set.sound)).c_str()) + " ▾";
+  place(row, flatW(sound, "headphones"), ui::touch);
+  if (flatButton("##sound", sound, "headphones")) ImGui::OpenPopup("sounds");
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Which instrument plays the tune (saved, also in Settings). The notes sound in your instrument's octave."));
+  if (ImGui::BeginPopup("sounds")) {
+    if (ImGui::Selectable(trf("%s (mine)", mine.c_str()).c_str(), a.set.sound.empty())) { a.set.sound.clear(); if (playing) restartHere(a); }
     for (auto& id : SOUNDS)
       if (ImGui::Selectable(soundName(id).c_str(), a.set.sound == id)) { a.set.sound = id; if (playing) restartHere(a); }
-    ImGui::EndCombo();
-  }
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Which instrument plays the tune (saved, also in Settings). The notes sound in your instrument's octave."));
-  sameLineFits(checkW(L("Melody")));
-  bool melody = a.audio.melody;
-  if (ImGui::Checkbox(L("Melody").c_str(), &melody)) a.audio.melody = melody;
-  sameLineFits(checkW(L("Metronome")));
-  ImGui::Checkbox(L("Metronome").c_str(), &a.set.metronome);
-  ImGui::SetNextItemWidth(sameLineFits(90));
-  ImGui::SliderFloat("##vol", &a.set.volume, 0, 1, tr("volume %.1f"));
-
-  // microphone row
-  if (ImGui::Button((std::string(a.listen ? tr("Mic: on") : tr("Mic: off")) + "###mic").c_str())) {
-    a.listen = !a.listen;
-    if (a.listen && !a.audio.startMic()) a.listen = false;
-    if (!a.listen) a.audio.stopMic();
-    a.silentFor = 0;
-    a.micLast = a.audio.micSamples(), a.level = 0, a.peak = {}, a.hints = {}, a.noiseTake.reset();  // the mic may already be open (Find my range)
-  }
-  if (a.listen) {
-    const std::string autoLabel = std::string(a.noiseTake ? tr("Cancel") : tr("Auto")) + "###auto";
-    const float autoW = ImGui::GetStyle().ItemSpacing.x + buttonW(autoLabel);  // the meter and Auto stay together
-    levelMeter(a, std::max(40.0f, sameLineFits(140 + autoW) - autoW));
-    ImGui::SameLine();
-    if (ImGui::Button(autoLabel.c_str())) {  // cancel: the device may have stopped
-      if (a.noiseTake) a.noiseTake.reset();
-      else a.noiseTake.emplace(a.audio.micRate());
-    }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Stay quiet for a second: sets the noise gate just above the room noise."));
-  }
-  sameLineFits(checkW(L("Wait for me")));
-  if (ImGui::RadioButton(L("Wait for me").c_str(), a.mode == App::Wait)) { a.mode = App::Wait; resetPractice(a); }
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The cursor waits on each note until you play it in tune."));
-  sameLineFits(checkW(L("Play along")));
-  if (ImGui::RadioButton(L("Play along").c_str(), a.mode == App::PlayAlong)) a.mode = App::PlayAlong;
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Press Play and play with the backing. Notes turn green (right), red (wrong) or orange (wrong octave).\nUse headphones, or untick Melody and follow the metronome, so the mic doesn't hear the backing."));
-  ImGui::SetNextItemWidth(sameLineFits(110));
-  ImGui::SliderFloat("##tol", &a.set.tolerance, 10, 100, tr("tolerance %.0fc"));
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("How far from the note (in cents, 100 = a semitone) still counts as right."));
-  sameLineFits(buttonW(L("Reset marks")));
-  if (ImGui::Button(L("Reset marks").c_str())) resetPractice(a);
-  if (ImGui::BeginPopupContextItem("calib")) {
-    ImGui::SliderFloat(L("mic gate").c_str(), &a.set.gate, 0.001f, 0.1f, "%.3f", ImGuiSliderFlags_Logarithmic);
-    ImGui::SliderFloat(L("latency ms").c_str(), &a.set.latencyMs, 0, 300, "%.0f");
     ImGui::EndPopup();
   }
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Right-click for mic calibration (noise gate, latency; also in Settings)."));
 
-  if (a.listen) {
-    ImGui::SameLine();
-    if (a.heard > 0) {
-      int m = (int)std::lround(a.heard);
-      float c = (a.heard - m) * 100;
-      ImVec4 col = std::abs(c) <= a.set.tolerance ? ImVec4(0.3f, 0.9f, 0.4f, 1) : ImVec4(1, 0.7f, 0.2f, 1);
-      const Instrument me = myInstrument(a.set);
-      bool whistle = me.hints && a.set.hints;
-      rowText(col, trf("hearing %s %+.0fc  %s", noteName(spell(a.song->key, m)).c_str(), c,
-                       whistle ? fingeringText(finger(me.key, m)).c_str() : ""));
-      if (a.cursor >= 0 && a.cursor < (int)a.song->events.size() && !me.voice) {  // singers pick their own octave
-        int want = a.song->events[a.cursor].midi;
-        if (m == want + 12) { ImGui::SameLine(); rowText({1, 0.7f, 0.2f, 1}, whistle ? tr("(octave too high: blow softer)") : tr("(octave too high)")); }
-        if (m == want - 12) { ImGui::SameLine(); rowText({1, 0.7f, 0.2f, 1}, whistle ? tr("(octave too low: blow harder)") : tr("(octave too low)")); }
-      }
-    } else {
-      const ImVec4 orange(1, 0.7f, 0.2f, 1);
-      if (a.silentFor > 2) rowText({1, 0.5f, 0.4f, 1}, tr("no sound from the mic: allow microphone access for this app/terminal in System Settings > Privacy & Security"));
-      else if (a.noiseTake) ImGui::TextDisabled("%s", tr("measuring the room noise: stay quiet..."));
-      else if (a.hints.hint() == MicHint::TooQuiet) rowText(orange, tr("too quiet: drag the marker left, or raise the input volume in your system's sound settings"));
-      else if (a.hints.hint() == MicHint::NoNote) rowText(orange, trf("sound, but no note in the range of %s (other sounds? or check My instrument in Settings)", instName(myInstrument(a.set)).c_str()));
-      else ImGui::TextDisabled("%s", tr("listening..."));
-    }
+  // the mic: on/off, the level meter with the noise gate, Auto (#110); on the right when the row has room
+  const std::string autoLabel = std::string(a.noiseTake ? tr("Cancel") : tr("Auto"));
+  const float autoW = textSize(autoLabel, 12, ExtraBold).x + 20, meterW = 120, pillW = 12 + 28 + 10 + meterW + 10 + autoW + 8;
+  place(row, pillW, 44);
+  if (ImGui::GetContentRegionAvail().x > pillW) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - pillW);
+  const ImVec2 po = ImGui::GetCursorScreenPos();
+  dl()->AddRectFilled(po, po + ImVec2(pillW, 44), col(p.ground), ui::radius);
+  ImGui::BeginGroup();
+  ImGui::SetCursorScreenPos(po + ImVec2(8, 8));
+  if (ImGui::InvisibleButton("##mic", {32, 28})) a.mode == App::Wait ? (a.listen ? stopRun(a) : startRun(a)) : setMic(a, !a.listen);
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", a.listen ? tr("The mic is on. Click to turn it off.") : tr("The mic is off. Click to turn it on (Play turns it on too)."));
+  drawIcon(dl(), a.listen ? "mic" : "mic-off", ImGui::GetItemRectMin() + ImVec2(16, 14), 18, col(a.listen ? p.go : p.muted));
+  ImGui::SameLine(0, 6);
+  ImGui::SetCursorScreenPos({ImGui::GetCursorScreenPos().x, po.y + 12});
+  levelMeter(a, meterW);
+  ImGui::SameLine(0, 10);
+  ImGui::SetCursorScreenPos({ImGui::GetCursorScreenPos().x, po.y + 6});
+  ImGui::BeginDisabled(!a.listen);
+  ImGui::PushFont(font(ExtraBold), 12);
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, 8});
+  if (ImGui::Button((autoLabel + "###auto").c_str(), {autoW, 32})) {  // cancel: the device may have stopped
+    if (a.noiseTake) a.noiseTake.reset();
+    else a.noiseTake.emplace(a.audio.micRate());
   }
-  int good = 0, total = 0;
-  for (size_t i = 0; i < a.grades.size(); i++) { good += a.grades[i] == App::Good; total += a.grades[i] != App::None; }
-  if (a.listen && a.mode == App::Wait && a.waitK >= (int)a.order.size()) { ImGui::SameLine(); ImGui::TextColored({0.3f, 0.9f, 0.4f, 1}, "%s", tr("Done! Well played.")); }
-  else if (total) { ImGui::SameLine(); rowText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), trf("%d/%d right", good, total)); }
-  if (!a.audio.error.empty()) ImGui::TextColored({1, 0.4f, 0.4f, 1}, "%s", a.audio.error.c_str());
+  ImGui::PopStyleVar();
+  ImGui::PopFont();
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ImGui::SetTooltip("%s", a.listen ? tr("Stay quiet for a second: sets the noise gate just above the room noise.") : tr("Turn the mic on first: Auto listens to the room for a second."));
+  ImGui::EndGroup();
+  if (!a.audio.error.empty()) {
+    ImGui::PushStyleColor(ImGuiCol_Text, p.wrong);
+    ImGui::TextWrapped("%s", a.audio.error.c_str());
+    ImGui::PopStyleColor();
+  }
 }
 
-// The side panel's sheet options (they were in the song list's column).
-static void sheetOptions(App& a) {
+// ---------------- the header ----------------
+// The More menu: every setting the transport has no room for (playback, mic, sheet) and Reset marks.
+static void moreMenu(App& a) {
+  Song& s = *a.song;
+  const Instrument me = myInstrument(a.set);
+  ImGui::PushItemWidth(260);
+  sectionLabel(tr("PLAYBACK"));
+  ImGui::SliderFloat("##vol", &a.set.volume, 0, 1, tr("volume %.1f"));
+  bool melody = a.audio.melody;
+  if (toggle(L("Melody").c_str(), &melody)) a.audio.melody = melody;
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Off: only the metronome plays, so the mic doesn't hear the tune in Play along."));
+  toggle(L("Count-in").c_str(), &a.set.countIn);
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("One bar of clicks before Play along and Listen start."));
+  ImGui::Spacing();
+  sectionLabel(tr("MICROPHONE"));
+  ImGui::SliderFloat("##tol", &a.set.tolerance, 10, 100, tr("tolerance %.0fc"));
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("How far from the note (in cents, 100 = a semitone) still counts as right."));
+  ImGui::SliderFloat("##gate", &a.set.gate, 0.001f, 0.1f, tr("mic gate %.3f"), ImGuiSliderFlags_Logarithmic);
+  ImGui::SliderFloat("##latency", &a.set.latencyMs, 0, 300, tr("latency %.0f ms"));
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("How late the mic hears you in Play along (also in Settings)."));
+  ImGui::Spacing();
   sectionLabel(tr("SHEET"));
-  const bool noHints = !myInstrument(a.set).hints;  // only the whistle has hints so far
+  const bool noHints = !me.hints;  // only the whistle has hints so far
   ImGui::BeginDisabled(noHints);
   bool shown = a.set.hints && !noHints;  // off while disabled; a.set.hints keeps the choice for a whistle
   if (toggle(L("Instrument hints").c_str(), &shown) && !noHints) a.set.hints = shown;
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-    if (noHints) ImGui::SetTooltip(tr("No hints for the %s yet"), instName(myInstrument(a.set)).c_str());
+    if (noHints) ImGui::SetTooltip(tr("No hints for the %s yet"), instName(me).c_str());
     else ImGui::SetTooltip("%s", tr("Show fingering charts and fingerings for the notes"));
   }
-  ImGui::SetNextItemWidth(-FLT_MIN);
+  toggle(L("Show all marks").c_str(), &a.set.allMarks);
+  if (ImGui::IsItemHovered()) {  // marks my instrument can't play are hidden (#86): say how many
+    const int n = hiddenMarks(s, me);
+    const std::string written = instName(instrumentOf(s));
+    ImGui::SetTooltip("%s%s", tr("Show every technique mark of the song, also those your instrument doesn't play"),
+                      n ? ("\n" + (n == 1 ? trf("1 %s ornament hidden", written.c_str()) : trf("%d %s ornaments hidden", n, written.c_str()))).c_str() : "");
+  }
+  if (std::any_of(s.events.begin(), s.events.end(), [](const Event& e) { return !e.lyric.empty(); }))
+    toggle(L("Show lyrics").c_str(), &a.set.lyrics);
   ImGui::SliderFloat("###zoom", &a.set.zoom, 6, 16, tr("zoom %.0f"));
+#ifdef __EMSCRIPTEN__
+  if (a.originalOf.count(a.current)) {
+    toggle(L("Show the original image").c_str(), &a.showOriginal);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The image this song was read from, next to the sheet"));
+  }
+#endif
+  ImGui::PopItemWidth();
+  ImGui::Spacing();
+  if (secondaryButton(L("Reset marks").c_str(), "rotate-ccw")) { resetPractice(a); a.review.reset(); ImGui::CloseCurrentPopup(); }
 }
 
+static void header(App& a, float w) {
+  const Palette& p = pal();
+  Song& s = *a.song;
+  static float rightW = 200;  // the right-hand buttons' width last frame (the Playing on switcher goes there too)
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  ImGui::BeginGroup();
+  // Songs › folder
+  ImGui::PushFont(font(ExtraBold), 13);
+  ImGui::PushStyleColor(ImGuiCol_TextLink, p.muted);
+  if (ImGui::TextLink(L("Songs").c_str())) a.page = Screen::Songs;
+  ImGui::PopStyleColor();
+  ImGui::SameLine(0, 4);
+  ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(p.muted), "› %s", tr(s.folder.empty() ? "Unsorted" : s.folder.c_str()));
+  ImGui::PopFont();
+  ImGui::PushFont(font(Black), 30);
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::max(200.0f, w - rightW - 16));
+  ImGui::TextWrapped("%s", songText(s, s.title).c_str());
+  ImGui::PopTextWrapPos();
+  ImGui::PopFont();
+  tag(keyName(s.key), p.soft, p.raised);
+  ImGui::SameLine(0, 8);
+  tag(s.meter, p.soft, p.raised);
+  static const std::pair<const char*, ImU32 Palette::*> LEVELS[] = {{"Beginner", &Palette::gold}, {"Intermediate", &Palette::info}, {"Advanced", &Palette::octave}};
+  for (auto& [level, c] : LEVELS)
+    if (s.folder == level) ImGui::SameLine(0, 8), tag(tr(level), p.*c, p.raised, "star");
+  ImGui::EndGroup();
+  const float bottom = ImGui::GetItemRectMax().y;
+  // right: (Playing on), Techniques, More
+  ImGui::SetCursorScreenPos({o.x + w - rightW, bottom - ui::touch - 3});
+  ImGui::BeginGroup();
+  if (secondaryButton(L("Techniques").c_str(), "pencil")) a.showTechniques = !a.showTechniques;
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The selected note's techniques and comment: click a note, then edit them in the panel on the right"));
+  ImGui::SameLine();
+  if (iconButton("##more", "ellipsis", tr("More: volume, count-in, tolerance, sheet options, reset marks"))) ImGui::OpenPopup("more");
+  ImGui::EndGroup();
+  rightW = ImGui::GetItemRectSize().x;
+  ImGui::SetNextWindowPos({o.x + w, ImGui::GetItemRectMax().y + 6}, ImGuiCond_Always, {1, 0});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16, 16});
+  if (ImGui::BeginPopup("more")) { moreMenu(a); ImGui::EndPopup(); }
+  ImGui::PopStyleVar();
+  ImGui::SetCursorScreenPos({o.x, std::max(bottom, ImGui::GetItemRectMax().y) + 16});
+}
+
+// ---------------- the coach panel ----------------
+// The note to play now, as an index into a.order: the cursor's (playback, wait for me), else the selected note.
+static int nowK(const App& a) {
+  int k = -1;
+  if (a.cursor >= 0)
+    for (int i = a.audio.playing() ? a.playFrom : 0; i < (int)a.order.size() && k < 0; i++) if (a.order[i] == a.cursor) k = i;
+  if (k < 0) k = a.listen && a.mode == App::Wait ? a.waitK : startOrder(a);
+  return firstNoteFrom(a, std::max(0, k));
+}
+
+// The big fingering chart: six holes, top hand first, on a paper pill; + under it for the second octave
+static void bigChart(const Fingering& f) {
+  const Palette& p = pal();
+  const float r = 12, gap = 7, padY = 12, w = 48, h = padY * 2 + 6 * r * 2 + 5 * gap + 8 + (f.octave ? 22 : 0);
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  ImGui::Dummy({w, h});
+  dl()->AddRectFilled(o, o + ImVec2(w, h), col(p.paper), w / 2);
+  for (int i = 0; i < 6; i++) {
+    const ImVec2 c = {o.x + w / 2, o.y + padY + r + i * (2 * r + gap) + (i >= 3 ? 8 : 0)};  // a gap between the hands
+    const char hole = i < (int)f.holes.size() ? f.holes[i] : 'O';
+    if (hole == 'X') dl()->AddCircleFilled(c, r, col(p.ink));
+    else dl()->AddCircle(c, r - 1, col(p.ink), 0, 2);
+    if (hole == 'H') dl()->PathArcTo(c, r, PI / 2, PI * 1.5f), dl()->PathFillConvex(col(p.ink));
+  }
+  if (f.octave) {
+    const std::string plus(f.octave, '+');
+    const ImVec2 ts = textSize(plus, 20, Black);
+    dl()->AddText(font(Black), 20, {o.x + (w - ts.x) / 2, o.y + h - padY - 22}, col(p.ink), plus.c_str());
+  }
+}
+
+static void playNowCard(App& a, const Instrument& me) {
+  const Palette& p = pal();
+  const int k = nowK(a);
+  if (k >= (int)a.order.size()) return;
+  const Event& e = a.song->events[a.order[k]];
+  const bool whistle = me.hints && a.set.hints;
+  const Fingering f = finger(me.key, e.midi);
+  beginCard("playnow");
+  ImGui::BeginGroup();
+  if (whistle && f.ok) bigChart(f), ImGui::SameLine(0, 16);
+  ImGui::BeginGroup();
+  sectionLabel(tr("PLAY NOW"));
+  text(noteLabel(a, e.midi, !whistle), 52, Black, p.text);
+  std::string where = whistle ? (f.octave ? tr("Second octave") : tr("Low octave")) : "";
+  if (!e.lyric.empty()) where += (where.empty() ? "" : " · ") + ("“" + e.lyric + "”");
+  if (!where.empty()) text(where, 13, ExtraBold, p.soft);
+  const int k1 = firstNoteFrom(a, k + 1), k2 = k1 < (int)a.order.size() ? firstNoteFrom(a, k1 + 1) : k1;
+  auto name = [&](int i) { return noteLabel(a, a.song->events[a.order[i]].midi, false); };
+  const std::string next = k1 >= (int)a.order.size() ? tr("The last note")
+                         : k2 >= (int)a.order.size() ? trf("Next: %s", name(k1).c_str())
+                                                      : trf("Next: %s, then %s", name(k1).c_str(), name(k2).c_str());
+  ImGui::PushFont(font(ExtraBold), 12);
+  ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
+  ImGui::TextWrapped("%s", next.c_str());
+  ImGui::PopStyleColor();
+  ImGui::PopFont();
+  ImGui::EndGroup();
+  ImGui::EndGroup();
+  endCard();
+}
+
+static void hearingCard(App& a, const Instrument& me) {
+  const Palette& p = pal();
+  beginCard("hearing");
+  const float w = ImGui::GetContentRegionAvail().x, right = ImGui::GetCursorScreenPos().x + w;
+  sectionLabel(tr("HEARING"));
+  const int want = a.cursor >= 0 && a.cursor < (int)a.song->events.size() && a.song->events[a.cursor].kind == Kind::Note ? a.song->events[a.cursor].midi : 0;
+  const bool whistle = me.hints && a.set.hints;
+  if (a.listen && a.heard > 0) {
+    const int m = (int)std::lround(a.heard);
+    const float c = (a.heard - m) * 100;
+    const bool inTune = std::abs(c) <= a.set.tolerance;
+    // the chip: against the note to play when there is one (a voice: any octave), else against the nearest note
+    const MicNote verdict = want ? judgeNote(a.heard, want, a.set.tolerance, me) : inTune ? MicNote::Right : MicNote::Wrong;
+    std::string chip = tr("In tune");
+    ImU32 fg = p.goSoft, bg = p.goTint;
+    const char* ic = "check";
+    if (verdict == MicNote::Octave) chip = m > want ? tr("Octave too high") : tr("Octave too low"), fg = p.octave, bg = mix(p.panel, p.octave, 0.22f), ic = nullptr;
+    else if (verdict != MicNote::Right && (!want || m % 12 == want % 12 || inTune))
+      chip = c > 0 ? tr("A bit sharp") : tr("A bit flat"), fg = p.octave, bg = mix(p.panel, p.octave, 0.22f), ic = nullptr;
+    else if (verdict != MicNote::Right) chip = tr("Wrong note"), fg = p.wrong, bg = mix(p.panel, p.wrong, 0.22f), ic = "x";
+    const float chipW = textSize(chip, 13, ExtraBold).x + 20 + (ic ? 18 : 0);
+    ImGui::SameLine(right - chipW - ImGui::GetWindowPos().x);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 5);
+    tag(chip, fg, bg, ic);
+    text(noteLabel(a, m), 28, Black, p.text);
+    ImGui::SameLine(0, 8);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 10);
+    text(trf("%+.0f cents", c), 16, ExtraBold, inTune ? p.goSoft : p.octave);
+    if (verdict == MicNote::Octave && whistle)
+      text(m > want ? tr("Blow softer for the low octave.") : tr("Blow harder for the second octave."), 13, ExtraBold, p.octave);
+    // the cents meter: -50..+50, the tolerance band around the middle
+    const ImVec2 o = ImGui::GetCursorScreenPos() + ImVec2(0, 4);
+    ImGui::Dummy({w, 22});
+    const float h = 14, band = std::min(a.set.tolerance, 50.0f) / 100 * w, mid = o.x + w / 2;
+    dl()->AddRectFilled(o, o + ImVec2(w, h), col(p.line), h / 2);
+    dl()->AddRectFilled({mid - band, o.y}, {mid + band, o.y + h}, col(mix(p.line, p.go, 0.35f)));
+    dl()->AddRectFilled({mid - 1, o.y - 3}, {mid + 1, o.y + h + 3}, col(p.muted));
+    const float x = mid + std::clamp(c, -50.0f, 50.0f) / 100 * w;
+    dl()->AddRectFilled({x - 3, o.y - 4}, {x + 3, o.y + h + 4}, col(inTune ? p.goSoft : p.octave), 3);
+    ImGui::PushFont(font(ExtraBold), 11);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(p.muted), "%s", tr("−50 flat"));
+    ImGui::SameLine(right - ImGui::CalcTextSize(tr("sharp +50")).x - ImGui::GetWindowPos().x);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(p.muted), "%s", tr("sharp +50"));
+    ImGui::PopFont();
+  } else {
+    std::string hint = !a.listen ? (a.mode == App::Listen ? tr("Listen mode: the mic is off.") : tr("The mic is off. Press Play to start."))
+                     : a.silentFor > 2 ? tr("no sound from the mic: allow microphone access for this app/terminal in System Settings > Privacy & Security")
+                     : a.noiseTake ? tr("measuring the room noise: stay quiet...")
+                     : a.hints.hint() == MicHint::TooQuiet ? tr("too quiet: drag the marker left, or raise the input volume in your system's sound settings")
+                     : a.hints.hint() == MicHint::NoNote ? trf("sound, but no note in the range of %s (other sounds? or check My instrument in Settings)", instName(me).c_str())
+                                                         : tr("listening...");
+    const bool warn = a.listen && (a.silentFor > 2 || a.hints.hint() != MicHint::None) && !a.noiseTake;
+    ImGui::PushStyleColor(ImGuiCol_Text, warn ? p.octave : p.muted);
+    ImGui::TextWrapped("%s", hint.c_str());
+    ImGui::PopStyleColor();
+  }
+  // HOLD IT (wait for me): the note being held, or the one waiting, against its written length
+  if (a.listen && a.mode == App::Wait && (a.holdK >= 0 || a.waitK < (int)a.order.size())) {
+    const int k = a.holdK >= 0 ? a.holdK : a.waitK;
+    const double written = noteBeats(*a.song, a.order, k), held = (a.holdK >= 0 ? a.holdFor : a.stable) * a.bpm / 60;
+    ImGui::Dummy({0, 2});
+    sectionLabel(tr("HOLD IT"));
+    textRight(written <= 1 ? trf("%s of %s beat", beatsText(held).c_str(), beatsText(written).c_str())
+                           : trf("%s of %s beats", beatsText(held).c_str(), beatsText(written).c_str()), 13, ExtraBold, p.soft, right);
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    const bool over = held > written * (1 + HOLD_TOLERANCE);
+    bar(w, 14, written > 0 ? float(held / written) : 0, over ? p.octave : p.go);
+    for (int b = 1; b < written; b++) {  // a tick at each beat
+      const float x = o.x + w * float(b / written);
+      dl()->AddRectFilled({x - 1, o.y}, {x + 1, o.y + 14}, col(p.panel));
+    }
+  }
+  endCard();
+}
+
+static void coachPanel(App& a, const RunSummary* live) {
+  const Palette& p = pal();
+  const Instrument me = myInstrument(a.set);
+  const float w = ImGui::GetContentRegionAvail().x, right = ImGui::GetCursorScreenPos().x + w;
+  // streak (practice days) and the run's accuracy
+  const Streak st = streak(a.progress, today());
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  ImGui::Dummy({40, 40});
+  dl()->AddCircleFilled(o + ImVec2(20, 20), 20, col(p.raised));
+  drawIcon(dl(), "flame", o + ImVec2(20, 20), 22, col(st.current ? p.gold : p.muted));
+  ImGui::SameLine(0, 10);
+  ImGui::BeginGroup();
+  text(st.current == 1 ? tr("1 day in a row") : st.current ? trf("%d days in a row", st.current) : tr("Practise today to start a streak"), 16, Black, p.text);
+  text(st.best == 1 ? tr("Best: 1 day") : trf("Best: %d days", st.best), 12, ExtraBold, p.muted);
+  ImGui::EndGroup();
+  const RunSummary* acc = live && live->notes ? live : a.review ? &*a.review : nullptr;
+  const std::string pct = acc ? std::to_string(acc->score) + "%" : "–";
+  ImGui::SameLine(right - std::max(textSize(pct, 22, Black).x, textSize(tr("ACCURACY"), 11, ExtraBold).x) - ImGui::GetWindowPos().x);
+  ImGui::BeginGroup();
+  const float gx = ImGui::GetCursorScreenPos().x;
+  ImGui::SetCursorScreenPos({right - textSize(pct, 22, Black).x, ImGui::GetCursorScreenPos().y});
+  text(pct, 22, Black, p.goSoft);
+  ImGui::SetCursorScreenPos({std::min(gx, right - textSize(tr("ACCURACY"), 11, ExtraBold).x), ImGui::GetCursorScreenPos().y});
+  text(tr("ACCURACY"), 11, ExtraBold, p.muted);
+  ImGui::EndGroup();
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Notes in tune in this run"));
+  ImGui::Dummy({0, 4});
+
+  if (a.showTechniques) {  // the selected note's techniques and comment (noteDetails, gui_panels.cpp)
+    beginCard("techniques");
+    sectionLabel(tr("TECHNIQUES"));
+    noteDetails(a);
+    endCard();
+    ImGui::Dummy({0, 4});
+  }
+  playNowCard(a, me);
+  ImGui::Dummy({0, 4});
+  hearingCard(a, me);
+  ImGui::Dummy({0, 4});
+  // coach tips from the run so far, else from the last review
+  std::vector<TipKind> kinds;
+  std::vector<std::string> list = live && live->notes ? coachTips(*a.song, *live, me, 3, &kinds) : a.reviewTips;
+  if (!(live && live->notes)) kinds = a.reviewKinds;
+  beginCard("coach");
+  sectionLabel(tr("COACH"));
+  if (list.empty()) {
+    ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
+    ImGui::TextWrapped("%s", tr("Play a few notes: tips about them show up here."));
+    ImGui::PopStyleColor();
+  } else tips(list, kinds);
+  endCard();
+}
+
+// ---------------- the end-of-run review ----------------
+static void star(ImVec2 c, float r, ImU32 fill) {
+  ImVec2 pts[10];
+  for (int i = 0; i < 10; i++) {
+    const float a = -PI / 2 + i * PI / 5, rr = i % 2 ? r * 0.45f : r;
+    pts[i] = c + ImVec2(std::cos(a), std::sin(a)) * rr;
+  }
+  dl()->PathClear();
+  dl()->PathLineTo(c);  // a fan from the centre: the star isn't convex
+  for (int i = 0; i <= 10; i++) dl()->PathLineTo(pts[i % 10]);
+  for (int i = 0; i < 10; i++) dl()->AddTriangleFilled(c, pts[i], pts[(i + 1) % 10], col(fill));
+  dl()->PathClear();
+}
+
+static void centred(const std::string& s, float size, Weight w, ImU32 c) {
+  ImGui::SetCursorPosX((ImGui::GetWindowWidth() - textSize(s, size, w).x) / 2);
+  text(s, size, w, c);
+}
+
+static void practiseBar(App& a, int barNo) {  // start a run at a bar's first note
+  const std::vector<Pos> pos = positions(*a.song);
+  for (int ev : a.order)
+    if (ev < (int)pos.size() && pos[ev].bar == barNo && a.song->events[ev].kind == Kind::Note) { a.sel = ev; break; }
+  startRun(a);
+}
+
+static void reviewModal(App& a) {
+  if (a.review && !ImGui::IsPopupOpen("###review")) ImGui::OpenPopup("###review");
+  const Palette& p = pal();
+  const ImVec2 vp = ImGui::GetMainViewport()->GetCenter();
+  ImGui::SetNextWindowPos(vp, ImGuiCond_Always, {0.5f, 0.5f});
+  ImGui::SetNextWindowSize({560, 0});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {28, 28});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 20);
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {10, 14});
+  const bool open = ImGui::BeginPopupModal(L("Song review").c_str(), nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
+  ImGui::PopStyleVar(3);
+  if (!open) return;
+  if (!a.review) { ImGui::CloseCurrentPopup(); ImGui::EndPopup(); return; }
+  const RunSummary r = *a.review;  // a button below may close it
+  const SongProgress& before = a.reviewBefore;
+  const float w = ImGui::GetContentRegionAvail().x, right = ImGui::GetCursorScreenPos().x + w;
+  bool close = false;
+  sectionLabel(tr("SONG REVIEW"));
+  ImGui::SameLine(right - ui::touch - ImGui::GetWindowPos().x);
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 14);
+  if (iconButton("##close", "x", tr("Close"))) close = true;
+
+  // stars (the lessons' 60/80/95%), the title by score, the song, tempo and mode
+  const int stars = lessonStars(r.score);
+  const ImVec2 so = {ImGui::GetWindowPos().x + ImGui::GetWindowWidth() / 2 - 48, ImGui::GetCursorScreenPos().y};
+  ImGui::Dummy({0, 30});
+  for (int i = 0; i < 3; i++) star(so + ImVec2(i * 48.0f, 14), 15, i < stars ? p.gold : p.line);
+  centred(r.score >= 95 ? tr("Brilliant!") : r.score >= 80 ? tr("Well played!") : r.score >= 60 ? tr("Getting there!") : tr("Keep practising!"), 30, Black, p.text);
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 10);
+  const char* MODES[] = {"Wait for me", "Play along", "Listen"};
+  centred(songText(*a.song, a.song->title) + " · " + trf("%d bpm", (int)std::lround(a.bpm)) + " · " + tr(MODES[std::clamp(a.mode, 0, 2)]), 15, SemiBold, p.muted);
+  // the best score and the last one, from the progress before this run
+  std::string best = before.plays == 0 ? tr("Your first score on this song")
+                   : r.score > before.best ? trf("New best! Your best was %d%%.", before.best)
+                                           : trf("Your best: %d%%", before.best);
+  if (!before.last.empty()) {
+    const int d = r.score - before.last.back();
+    best += " · " + (d ? trf("%+d%% since last time", d) : std::string(tr("the same as last time")));
+  }
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 10);
+  centred(best, 14, ExtraBold, before.plays && r.score > before.best ? p.gold : p.soft);
+
+  // the score ring and the rows
+  beginBox("score");
+  const ImVec2 c = ImGui::GetCursorScreenPos() + ImVec2(54, 54);
+  ImGui::Dummy({108, 108});
+  dl()->PathArcTo(c, 48, 0, PI * 2, 64), dl()->PathStroke(col(p.line), ImDrawFlags(0), 12.0f);
+  if (r.score > 0) dl()->PathArcTo(c, 48, -PI / 2, -PI / 2 + PI * 2 * r.score / 100, 64), dl()->PathStroke(col(p.go), ImDrawFlags(0), 12.0f);
+  const std::string pct = std::to_string(r.score) + "%";
+  const ImVec2 ps = textSize(pct, 26, Black), as = textSize(tr("ACCURACY"), 10, ExtraBold);
+  dl()->AddText(font(Black), 26, c - ImVec2(ps.x / 2, ps.y / 2 + 6), col(p.text), pct.c_str());
+  dl()->AddText(font(ExtraBold), 10, c + ImVec2(-as.x / 2, 12), col(p.muted), tr("ACCURACY"));
+  ImGui::SameLine(0, 18);
+  ImGui::BeginGroup();
+  const float rowsRight = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 16;
+  auto rowLine = [&](const char* ic, const char* txt, ImU32 fg, ImU32 bg, const std::string& label, int n) {
+    badge(ic, txt, fg, bg);
+    ImGui::SameLine(0, 10);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4);
+    text(label, 15, ExtraBold, p.text);
+    textRight(std::to_string(n), 15, Black, p.text, rowsRight);
+  };
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {10, 8});
+  rowLine("check", nullptr, p.goSoft, p.goTint, tr("In tune"), r.good);
+  rowLine(nullptr, "8", p.octave, mix(p.raised, p.octave, 0.22f), tr("Octave off"), r.octave);
+  rowLine("x", nullptr, p.wrong, mix(p.raised, p.wrong, 0.22f), tr("Wrong note"), r.wrong);
+  if (r.missed) rowLine("mic-off", nullptr, p.soft, mix(p.raised, p.text, 0.1f), tr("Not heard"), r.missed);
+  if (a.mode == App::Wait) rowLine("clock", nullptr, p.info, p.infoTint, tr("Held too short or long"), r.shortHeld + r.longHeld);
+  ImGui::PopStyleVar();
+  ImGui::EndGroup();
+  ImGui::EndChild();
+
+  // bar by bar: a click practises that bar
+  int hard = 0;
+  if (!r.bars.empty()) {
+    sectionLabel(tr("BAR BY BAR"));
+    textRight(tr("click a bar to practise it"), 12, ExtraBold, p.muted, right);
+    const int n = (int)r.bars.size(), perRow = std::min(n, 24);
+    const float gap = 4, bw = (w - gap * (perRow - 1)) / perRow;
+    int i = 0;
+    for (auto [b, pc] : r.bars) {
+      if (i % perRow) ImGui::SameLine(0, gap);
+      const ImVec2 bo = ImGui::GetCursorScreenPos();
+      ImGui::PushID(b);
+      if (ImGui::InvisibleButton("bar", {bw, 32})) practiseBar(a, b), close = true;
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Bar %d: %d%% in tune"), b, pc);
+      ImGui::PopID();
+      const ImU32 c = pc >= 90 ? mix(p.raised, p.go, 0.55f + (pc - 90) / 25.0f) : pc >= 70 ? p.octave : p.wrong;
+      dl()->AddRectFilled(bo, bo + ImVec2(bw, 32), col(c), 6);
+      if (!hard && pc < 70) hard = b;
+      i++;
+    }
+    if (!hard) for (auto [b, pc] : r.bars) if (!hard && pc < 90) hard = b;
+  }
+
+  // coach tips
+  if (!a.reviewTips.empty()) {
+    beginBox("tips");
+    tips(a.reviewTips, a.reviewKinds);
+    ImGui::EndChild();
+  }
+
+  // Try again, Practise bar N, Back to songs
+  ImGui::Dummy({0, 2});
+  const int buttons = hard ? 3 : 2;
+  const float bw = (w - 10 * (buttons - 1)) / buttons;
+  if (primaryButton(L("Try again").c_str(), "rotate-ccw", bw)) startRun(a), close = true;
+  if (hard) {
+    ImGui::SameLine(0, 10);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);
+    if (secondaryButton(trf("Practise bar %d###hard", hard).c_str(), nullptr, bw)) practiseBar(a, hard), close = true;
+  }
+  ImGui::SameLine(0, 10);
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (hard ? 0 : 5));
+  if (secondaryButton(L("Back to songs").c_str(), "book", bw)) a.page = Screen::Songs, close = true;
+  if (close || ImGui::IsKeyPressed(ImGuiKey_Escape)) { a.review.reset(); ImGui::CloseCurrentPopup(); }
+  ImGui::EndPopup();
+}
+
+// ---------------- the page ----------------
 void practicePage(App& a) {
   if (!a.song) {
     pageTitle(tr("Practice"), tr("Pick a song to practise first."));
@@ -308,40 +953,35 @@ void practicePage(App& a) {
     return;
   }
   Song& s = *a.song;
-  ImGui::PushFont(font(Black), 28);
-  ImGui::TextWrapped("%s", songText(s, s.title).c_str());
-  ImGui::PopFont();
-  ImGui::TextDisabled("%s  |  %s  |  %s", keyName(s.key).c_str(), s.meter.c_str(), tr(s.folder.empty() ? "Unsorted" : s.folder.c_str()));
   const ImVec2 avail = ImGui::GetContentRegionAvail();
-  float sideW = std::clamp(avail.x * 0.28f, 260.0f, 340.0f);
+  float sideW = std::clamp(avail.x * 0.28f, 280.0f, 340.0f);
 #ifdef __EMSCRIPTEN__
   const Original* original = a.originalOf.count(a.current) && a.showOriginal ? &a.originals[a.originalOf[a.current]] : nullptr;
   if (original) sideW = avail.x * 0.45f;  // the original image (#75) takes the side panel, wider to compare
 #endif
-  const float mainW = avail.x - sideW - 16;
+  const float mainW = avail.x - sideW - 24;
+  static float transportH = 90;  // the transport card's height last frame: the score takes the rest
   ImGui::BeginGroup();
+  header(a, mainW);
+  const float scoreH = std::max(200.0f, ImGui::GetContentRegionAvail().y - transportH - 16);
+  ImGui::BeginChild("score", {mainW, scoreH});  // the score draws its own paper
+  drawScore(a, s);
+  ImGui::EndChild();
+  ImGui::Dummy({0, 4});
   beginCard("transport", {mainW, 0});
   transportBar(a);
   endCard();
-  ImGui::Dummy({0, 2});
-  ImGui::BeginChild("score", {mainW, 0});  // the score draws its own paper
-  drawScore(a, s);
-  ImGui::EndChild();
+  transportH = ImGui::GetItemRectSize().y + 6;  // 6: the card's drop
   ImGui::EndGroup();
-  ImGui::SameLine(0, 16);
-  beginCard("side", {0, avail.y - 6});  // 6: room for the card's drop
-  sheetOptions(a);
+  ImGui::SameLine(0, 24);
+  ImGui::BeginChild("coachColumn", {0, avail.y});
+  const std::vector<NoteResult> notes = runSoFar(a);
+  const RunSummary live = summarize(s, notes);
 #ifdef __EMSCRIPTEN__
-  if (a.originalOf.count(a.current)) {
-    toggle(L("Show the original image").c_str(), &a.showOriginal);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The image this song was read from, next to the sheet"));
-  }
-  ImGui::Separator();
   if (original) originalPanel(a, *original);
   else
-#else
-  ImGui::Separator();
 #endif
-    noteDetails(a);
-  endCard();
+    coachPanel(a, &live);
+  ImGui::EndChild();
+  reviewModal(a);
 }

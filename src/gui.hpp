@@ -37,9 +37,11 @@ struct Palette {
   ImU32 go, goShadow, goInk, goSoft, goTint;     // go green: primary action, in tune; its press shadow, the text on it,
                                                  // green text on a dark surface, the selected row's background
   ImU32 inTune, octave, wrong, gold;             // graded notes on paper, octave off / warnings, wrong note, streaks
+  ImU32 info, infoTint;                          // blue: "in another key", Intermediate; its tint behind it
 };
 const Palette& pal();
 void applyTheme(bool light);  // ImGui style colours and sizes; main() calls it when Settings::light changes
+ImU32 mix(ImU32 a, ImU32 b, float t);  // a blend of two palette colours (t = 0: a, 1: b)
 void loadFonts();             // Nunito (with Noto Sans for missing glyphs), Bravura, the Lucide icons; before the first frame
 
 enum Weight { SemiBold, ExtraBold, Black };
@@ -132,7 +134,7 @@ struct App {
 
   // ---- playback & practice ----
   enum Grade : char { None, Good, Miss, Octave };
-  enum Mode : int { Wait, PlayAlong };
+  enum Mode : int { Wait, PlayAlong, Listen };  // Listen: playback without the mic
   Audio audio;
   std::string practiceFor;      // song id the state below belongs to
   float bpm = 100;
@@ -144,6 +146,14 @@ struct App {
   int sheetView = 2;            // the score shows 0 = one line (follows the cursor), 1 = three lines, 2 = the whole song
   std::optional<RunSummary> review;  // the end-of-run review shown over Practice; nullopt = none
   std::vector<std::string> reviewTips;  // coachTips() for `review`
+  std::vector<TipKind> reviewKinds;     // what each of reviewTips is about (the badges)
+  SongProgress reviewBefore;            // the song's progress before the reviewed run: best, last scores
+  int holdK = -1;               // wait for me: order index of the note being held (holds), -1 = none
+  double holdFor = 0;           // its seconds so far, from when it was first heard right
+  int wrongMidi = 0;            // wait for me: a wrong note heard steadily on the waiting note (graded on the first try)
+  double wrongFor = 0;
+  std::map<int, int> heardTally;  // play along: rounded written MIDI heard per frame of the note being graded
+  bool showTechniques = false;  // Practice: the selected note's techniques and comment (noteDetails) in the side panel
   std::vector<int> order;       // playOrder of the song
   int cursor = -1, cursorSys = -1;
   int playFrom = 0;             // order index playback started at
@@ -201,7 +211,7 @@ struct Score {
 // One entry function per page, each in its own file; main() calls the one App::page names.
 void homePage(App& a);      // gui_home.cpp: continue the open song, the first lessons
 void songsPage(App& a);     // gui_panels.cpp: the song list and the song's details
-void practicePage(App& a);  // gui_practice.cpp: transport, score, the selected note and the legend
+void practicePage(App& a);  // gui_practice.cpp: header, score, transport, coach panel, end-of-run review
 void lessonsPage(App& a);   // gui_lessons.cpp: the songs in the Lessons folder
 void importPage(App& a);    // gui_import.cpp: Import song, Import audio (desktop)
 void settingsPage(App& a);  // gui_settings.cpp: every setting
@@ -213,7 +223,7 @@ bool lessonTile(App& a, const std::string& id, int n, float w);  // lesson n as 
 fs::path songPath(const std::string& id);
 void open(App& a, const std::string& id);
 void poll(App& a);
-void noteDetails(App& a);  // the selected note's techniques and comment, and the legend (Practice's side panel)
+void noteDetails(App& a);  // the selected note's techniques and comment (Practice's Techniques card)
 
 // gui_score.cpp
 void drawScore(App& a, Song& s);
@@ -221,6 +231,7 @@ void drawScore(App& a, Song& s);
 // gui_practice.cpp: playback, the mic, wait-for-me and play-along
 void practiceUpdate(App& a, float dt);
 void transportBar(App& a);
+void showReview(App& a, const RunSummary& r, const SongProgress& before);  // the end-of-run review over Practice
 
 // gui_settings.cpp: the instrument editor and Find my range (floating windows over the Settings page)
 void instrumentCombo(const char* label, std::string& v, const char* none, const std::string& whistle = "D",
