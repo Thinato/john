@@ -7,6 +7,7 @@
 #include <fstream>
 #include <map>
 #include <random>
+#include <set>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -40,12 +41,20 @@ fs::path dataDir() {
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Settings, hints, zoom, light, tempo, countIn, metronome, volume, sound,
                                                 gate, latencyMs, tolerance, instrument, whistle, allSongs, language,
-                                                solfege, solfegeKeys, harp, allMarks, lyrics)
+                                                solfege, solfegeKeys, harp, allMarks, lyrics,
+                                                instruments)
 
 Settings loadSettings() {
   Settings s;
-  try { s = readJson(dataDir() / "settings.json").get<Settings>(); }
+  json j = readJson(dataDir() / "settings.json");
+  try { s = j.get<Settings>(); }
   catch (const json::exception&) { return {}; }  // missing, garbage, or a key of the wrong type
+  // My instruments (#24): a file from before the list has only `instrument`. No duplicates, and the one practised is in it.
+  if (!j.contains("instruments")) s.instruments = {s.instrument};
+  std::vector<std::string> mine;
+  for (auto& id : s.instruments) if (!id.empty() && !std::count(mine.begin(), mine.end(), id)) mine.push_back(id);
+  if (!std::count(mine.begin(), mine.end(), s.instrument)) mine.push_back(s.instrument);
+  s.instruments = mine;
   if (!s.sound.empty() && !std::count(SOUNDS.begin(), SOUNDS.end(), s.sound)) s.sound.clear();
   // An unknown instrument id stays (a custom file may be broken or missing for a while): the readers fall back to the
   // D whistle, and only deleteInstrument() resets it (#85).
@@ -145,7 +154,7 @@ int installSongs(const fs::path& from) {
   bool wrote = false;
   for (auto& e : fs::directory_iterator(from, ec)) {
     std::string id = e.path().stem().string();
-    if (e.path().extension() != ".json") continue;
+    if (e.path().extension() != ".json" || id == "units") continue;  // lessons/units.json groups the lessons (lessonUnits)
     json bj = readJson(e.path());
     Song b;
     try { b = fromJson(bj); } catch (const json::exception&) { continue; }
@@ -182,5 +191,36 @@ int installSongs(const fs::path& from) {
   if (wrote) persist();  // once for the whole folder, not per song
   return n;
 }
+
+std::vector<LessonUnit> lessonUnits() {
+  std::vector<LessonUnit> units;
+  json j = readJson(lessonsDir() / "units.json");
+  if (!j.is_array()) return units;
+  std::set<int> seen;  // notes used by the lessons so far
+  for (auto& u : j) {
+    if (!u.is_object()) continue;
+    LessonUnit unit{tr(u.value("title", "")), tr(u.value("blurb", "")), {}};
+    for (auto& id : u.value("lessons", json::array())) {
+      if (!id.is_string()) continue;
+      Song s;
+      try { s = fromJson(readJson(lessonsDir() / (id.get<std::string>() + ".json"))); }
+      catch (const json::exception&) { continue; }  // missing or broken file
+      LessonInfo l{id, songText(s, s.title), {}, {}};
+      std::set<int> fresh;
+      for (auto& e : s.events) {
+        if (e.kind != Kind::Note) continue;
+        if (!seen.count(e.midi)) fresh.insert(e.midi);
+        for (auto& t : e.techniques) if (!std::count(l.techniques.begin(), l.techniques.end(), t)) l.techniques.push_back(t);
+      }
+      l.newNotes.assign(fresh.begin(), fresh.end());
+      seen.insert(fresh.begin(), fresh.end());
+      unit.lessons.push_back(l);
+    }
+    units.push_back(unit);
+  }
+  return units;
+}
+
+int lessonStars(int best) { return best >= 95 ? 3 : best >= 80 ? 2 : best >= 60 ? 1 : 0; }
 
 }  // namespace john

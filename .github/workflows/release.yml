@@ -56,9 +56,11 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then cp build/Release/john.exe build/Release/john-mcp.exe $d/  # Visual Studio: one folder per config
           else cp build/john build/john-mcp $d/; fi
           cp -R lessons i18n instruments $d/
-          cp build/Bravura.otf build/NotoSans-Regular.ttf $d/fonts/
+          cp build/Bravura.otf build/NotoSans-Regular.ttf build/Nunito-*.ttf build/lucide.ttf $d/fonts/
           curl -fsSL -o $d/fonts/Bravura-LICENSE.txt https://raw.githubusercontent.com/steinbergmedia/bravura/master/LICENSE.txt
           curl -fsSL -o $d/fonts/NotoSans-LICENSE.txt https://raw.githubusercontent.com/notofonts/latin-greek-cyrillic/main/OFL.txt
+          curl -fsSL -o $d/fonts/Nunito-LICENSE.txt https://raw.githubusercontent.com/googlefonts/nunito/ed889dda6d742a0495c1963898e1b3567ab61a15/OFL.txt
+          curl -fsSL -o $d/fonts/lucide-LICENSE.txt https://cdn.jsdelivr.net/npm/lucide-static@1.87.0/LICENSE
           case $RUNNER_OS in
             macOS) zip -qry $d.zip $d ;;
             Windows) 7z a -bso0 $d.zip $d ;;
