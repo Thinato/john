@@ -93,7 +93,7 @@ int main() {
   _setmode(_fileno(stdout), _O_BINARY);
 #endif
   std::ios::sync_with_stdio(false);
-  try { installSongs(lessonsDir()); } catch (...) {}  // nothing may reach stdout but JSON-RPC
+  try { installBundledSongs(); } catch (...) {}  // nothing may reach stdout but JSON-RPC
   static const std::set<std::string> versions = {"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"};
   for (std::string line; std::getline(std::cin, line);) {
     if (line.empty()) continue;

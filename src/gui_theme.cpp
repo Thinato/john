@@ -216,6 +216,11 @@ bool secondaryButton(const char* label, const char* ic, float width) {
   return button3d(label, ic, width, ui::touch, 3, 15, ExtraBold, p.raised, p.raisedShadow, p.text);
 }
 
+bool dangerButton(const char* label, const char* ic, float width) {
+  const Palette& p = pal();
+  return button3d(label, ic, width, ui::touch, 3, 15, ExtraBold, p.wrong, mix(p.wrong, IM_COL32_BLACK, 0.35f), IM_COL32_WHITE);
+}
+
 bool iconButton(const char* id, const char* ic, const char* tooltip) {
   const Palette& p = pal();
   Press b = press(id, {ui::touch, ui::touch}, ui::radiusSmall);

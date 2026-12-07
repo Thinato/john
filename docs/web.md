@@ -10,7 +10,7 @@ The viewer runs in the browser, with no server:
 - Import song: ABC, MusicXML, or a photo, scan or PDF of sheet music (see [Songs and Import song](songs-and-import.md));
 - a dozen starter songs from `demo/`: traditional and public-domain tunes in Beginner, Intermediate and Advanced, installed on the first visit.
 
-Songs, techniques, custom instruments and settings are kept in the browser's storage (IndexedDB). The lessons are bundled.
+Songs, progress, techniques, custom instruments and settings are kept in the browser's storage (IndexedDB). The lessons are bundled. Settings > Your songs > *Delete all my data* empties it without the browser's dev tools.
 
 There is no AI agent (MCP server) and no audio-file transcription on the web. For those, use the [desktop app](../README.md#get-it).
 

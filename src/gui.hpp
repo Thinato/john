@@ -60,6 +60,7 @@ inline bool narrow() { return ImGui::GetIO().DisplaySize.x < tabBarBelow; }
 // Widgets. Labels follow ImGui ("Text###id", see L()); every widget is keyboard-focusable and returns true when pressed.
 bool primaryButton(const char* label, const char* icon = nullptr, float width = 0);  // green, 3D press; one per screen
 bool secondaryButton(const char* label, const char* icon = nullptr, float width = 0);
+bool dangerButton(const char* label, const char* icon = nullptr, float width = 0);    // red: deletes something for good
 bool iconButton(const char* id, const char* icon, const char* tooltip = nullptr);     // 44 x 44, icon only
 bool segmented(const char* id, int& v, std::initializer_list<const char*> options, float width = 0);  // radio group
 bool chip(const char* label, bool on = false);  // a pill: filters, tags
@@ -106,6 +107,7 @@ struct App {
   std::string editError;
   int settingsSection = 0;           // Settings page: the chosen section (0 My instruments .. 5 Your songs)
   bool addingInstrument = false;     // Settings > My instruments: the Add instrument picker is open
+  bool askDeleteAll = false;         // open Settings' "Delete all my data" confirmation next frame (JOHN_SNAPSHOT_OPEN=delete-all)
   int deleteSongs = 0;               // songs written for the instrument the delete popup asks about
   std::map<std::string, Meta> meta;  // song list info, re-read only when a file changes or my instrument does
   std::string playFor;               // my instrument (Settings) that meta's playability was computed for
