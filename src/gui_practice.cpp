@@ -3,6 +3,7 @@
 // grading, and the hold length of each note in wait for me (holdLength(), progress.cpp).
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "gui.hpp"
+#include <GLFW/glfw3.h>  // glfwPostEmptyEvent: frames for the review's animation
 #include <algorithm>
 #include <cmath>
 
@@ -55,7 +56,13 @@ static void startPlayback(App& a, int fromOrder, bool countIn) {
   a.gradeVi = 0;
   a.frames = a.hits = a.octs = 0;
   a.heardTally.clear();
-  a.audio.play(perform(*a.song, a.bpm, fromOrder, countIn, a.set.sound, myInstrument(a.set)));
+  Performance p = perform(*a.song, a.bpm, fromOrder, countIn, a.set.sound, myInstrument(a.set));
+  if (a.place.on) {  // Find my level: only the excerpt is played, so the run ends at its end
+    std::erase_if(p.voices, [&](const Voice& v) { return v.ord >= a.place.end; });
+    p.length = p.voices.empty() ? p.countIn : p.voices.back().start + p.voices.back().dur;
+    std::erase_if(p.clicks, [&](const auto& c) { return c.first >= p.length; });
+  }
+  a.audio.play(std::move(p));
 }
 
 static void restartHere(App& a) {  // restart playback at the current note, e.g. with a new tempo or sound
@@ -89,6 +96,14 @@ void showReview(App& a, const RunSummary& r, const SongProgress& before) {
   a.review = r;
   a.reviewBefore = before;
   a.reviewTips = coachTips(*a.song, r, myInstrument(a.set), 3, &a.reviewKinds);
+  // the skill rating (#133): only with the rating on and my instrument rated. A partial run comes back not counted.
+  a.reviewRating.reset();
+  if (!a.set.rating || !a.progress.ratings.count(a.set.instrument)) return;
+  const auto m = a.meta.find(a.current);
+  const int song = m != a.meta.end() && m->second.rating ? m->second.rating : songRating(*a.song, myInstrument(a.set));
+  const double tempo = a.bpm / (a.song->tempo ? a.song->tempo : Settings{}.tempo);  // songRating()'s default tempo
+  a.reviewSong = effectiveSongRating(song, tempo, a.mode == App::Wait);
+  a.reviewRating = rateRun(a.progress, a.set.instrument, a.reviewSong, r, today());
 }
 
 bool beingHeld(const App& a, int ev) {
@@ -109,16 +124,105 @@ static void finishHold(App& a) {  // the held note stopped
   if (a.holdK >= 0) storeHold(a), a.holdK = -1;
 }
 
+// ---------------- Find my level (#137): the placement test ----------------
+// The next excerpt (placementNext()), or the summary when the test is over. Opens the song without recording it
+// (not a recent song), in Play along at the written tempo from bar 1; the mic waits for Play.
+static void nextExcerpt(App& a) {
+  const std::string id = placementNext(a.place.now.r, a.place.done, a.place.candidates);
+  if (id.empty()) { a.place.summary = true; return; }
+  open(a, id);
+  a.page = Screen::Practice;
+  a.sel = -1, a.mode = App::PlayAlong, a.review.reset(), a.place.partial = false;
+  if (a.song) a.place.end = placementEnd(*a.song, playOrder(*a.song)), a.bpm = float(a.song->tempo ? a.song->tempo : a.set.tempo);
+}
+
+// An excerpt's run ended: a whole one is rated like any run (rateRun) on the test's own copy of the rating, then the
+// next excerpt opens; a partial one is played again.
+static void excerptDone(App& a, const RunSummary& r) {
+  a.place.partial = !r.whole;
+  const auto c = std::find_if(a.place.candidates.begin(), a.place.candidates.end(), [&](auto& s) { return s.id == a.current; });
+  if (!r.whole || !r.notes || c == a.place.candidates.end()) return;
+  Progress test;  // the real rating changes only with Done
+  test.ratings[a.place.instrument] = a.place.now;
+  const double tempo = a.bpm / (a.song->tempo ? a.song->tempo : Settings{}.tempo);
+  rateRun(test, a.place.instrument, effectiveSongRating(c->rating, tempo, a.mode == App::Wait), r, today());
+  a.place.now = test.ratings[a.place.instrument];
+  a.place.done.push_back({*c, r.score});
+  nextExcerpt(a);
+}
+
+// Done (save) or Skip: the tested instrument's rating becomes the test's (only with Done and an excerpt played), the
+// instrument practised before comes back, and `back` returns to Settings (onboarding shows itself again).
+static void endPlacement(App& a, bool save, bool back) {
+  a.audio.stop();
+  a.inRun = false;
+  setMic(a, false);
+  a.place.saved = save && !a.place.done.empty();
+  if (a.place.saved) {
+    a.progress.ratings[a.place.instrument] = a.place.now;
+    try { saveProgress(a.progress); } catch (const std::exception&) {}  // e.g. a read-only folder: kept in memory
+  }
+  a.set.instrument = a.place.before;
+  a.place.on = a.place.summary = false;
+  if (back && !a.place.fromOnboarding) a.page = Screen::Settings, a.settingsSection = 0;
+}
+
+const std::vector<PlacementSong>& placementSongs(App& a, const std::string& instrument) {
+  // ponytail: judged once per instrument (and key) and song count; an edited bundled song shows after a restart
+  static std::map<std::string, std::pair<size_t, std::vector<PlacementSong>>> cache;
+  auto& [n, list] = cache[instrument + " " + a.set.whistle + " " + a.set.harp];
+  if (n == a.ids.size() && n) return list;
+  n = a.ids.size(), list.clear();
+  const auto in = findInstrument(instrument, a.set.whistle, a.set.harp);
+  for (auto& [id, m] : a.meta) {  // the bundled lessons and demo songs (their folders) that fit as written
+    if (!in || !m.deleted.empty() || (m.folder != "Lessons" && m.folder != "Beginner" && m.folder != "Intermediate" && m.folder != "Advanced")) continue;
+    const auto s = loadSong(id);
+    if (s && playability(*s, *in).verdict == Playability::AsWritten)
+      if (const int r = songRating(*s, *in)) list.push_back({id, r});
+  }
+  return list;
+}
+
+void startPlacement(App& a, const std::string& instrument, Rating start, bool fromOnboarding) {
+  a.audio.stop();
+  a.inRun = false;
+  setMic(a, false);
+  a.place = {};
+  a.place.on = true, a.place.fromOnboarding = fromOnboarding;
+  a.place.instrument = instrument, a.place.before = a.set.instrument;
+  start.rd = RD_START;  // it moves a lot over the excerpts
+  a.place.start = a.place.now = start;
+  a.set.instrument = instrument;
+  try { poll(a); } catch (const std::exception&) {}  // the song list, before the first frame (snapshots)
+  a.place.candidates = placementSongs(a, instrument);
+  nextExcerpt(a);
+}
+
+void snapPlacement(App& a, const std::string& scores) {
+  const auto it = a.progress.ratings.find(a.set.instrument);
+  startPlacement(a, a.set.instrument, it != a.progress.ratings.end() ? it->second : startRating(1), false);
+  for (size_t i = 0; i < scores.size(); i = scores.find(':', i) == std::string::npos ? scores.size() : scores.find(':', i) + 1) {
+    RunSummary r;  // a made-up run of the excerpt: "partial" stops early
+    r.notes = 20, r.score = std::atoi(scores.c_str() + i), r.whole = scores.compare(i, 7, "partial") != 0;
+    if (a.place.on && !a.place.summary) excerptDone(a, r);
+  }
+}
+
 static void endRun(App& a) {  // the song finished or the player stopped: record the run and show the review
   finishHold(a);
   const std::vector<NoteResult> notes = runSoFar(a);
   if (notes.empty()) return;
   RunSummary r = summarize(*a.song, notes);
+  if (a.place.on) {  // Find my level: the excerpt counts as the whole run; no review, not a score of the song
+    const std::vector<int> excerpt(a.order.begin(), a.order.begin() + std::min(a.place.end, (int)a.order.size()));
+    r.whole = wholeRun(*a.song, excerpt, notes, myInstrument(a.set));
+    return excerptDone(a, r);
+  }
   r.whole = wholeRun(*a.song, a.order, notes, myInstrument(a.set));  // a partial run isn't a best score
   const SongProgress before = songProgress(a.progress, a.current, a.set.instrument);
   recordRun(a.progress, a.current, a.set.instrument, r, today());
+  showReview(a, r, before);  // also rates the run
   try { saveProgress(a.progress); } catch (const std::exception&) {}
-  showReview(a, r, before);
 }
 
 // A run: Wait for me listens (the cursor waits on each note), Play along plays and listens, Listen only plays.
@@ -185,6 +289,7 @@ static void waitForMe(App& a, float dt, float recent, const Instrument& me) {
 }
 
 void practiceUpdate(App& a, float dt) {
+  if (a.place.on && a.page != Screen::Practice) endPlacement(a, false, false);  // left Practice: a skip
   if (!a.song) { a.audio.stop(); a.practiceFor.clear(); return; }
   auto order = playOrder(*a.song);
   if (a.practiceFor != a.current || order != a.order || a.grades.size() != a.song->events.size()) {  // new or edited song
@@ -439,7 +544,10 @@ void transportBar(App& a) {
   const std::string modes[] = {tr("Wait for me"), tr("Play along"), tr("Listen")};
   auto modeControl = [&](float width) {
     int mode = a.mode;
-    if (segmented("mode", mode, {modes[0].c_str(), modes[1].c_str(), modes[2].c_str()}, width)) {
+    ImGui::BeginDisabled(a.place.on);  // Find my level is played along
+    const bool picked = segmented("mode", mode, {modes[0].c_str(), modes[1].c_str(), modes[2].c_str()}, width);
+    ImGui::EndDisabled();
+    if (picked) {
       a.audio.stop();  // a new mode drops the run
       setMic(a, false);
       a.inRun = false;
@@ -951,6 +1059,7 @@ static void coachPanel(App& a, const RunSummary* live, bool compact = false) {
 }
 
 // ---------------- the end-of-run review ----------------
+constexpr float COUNT_S = 0.8f, RANKUP_S = 1.5f;  // the rating's count, then the rank-up moment
 static void star(ImVec2 c, float r, ImU32 fill) {
   ImVec2 pts[10];
   for (int i = 0; i < 10; i++) {
@@ -974,6 +1083,67 @@ static void practiseBar(App& a, int barNo) {  // start a run at a bar's first no
   for (int ev : a.order)
     if (ev < (int)pos.size() && pos[ev].bar == barNo && a.song->events[ev].kind == Kind::Note) { a.sel = ev; break; }
   startRun(a);
+}
+
+static ImU32 fade(ImU32 c, float alpha) {  // c with its alpha times `alpha`
+  return (c & ~IM_COL32_A_MASK) | (ImU32(((c >> IM_COL32_A_SHIFT) & 255) * std::clamp(alpha, 0.0f, 1.0f)) << IM_COL32_A_SHIFT);
+}
+
+// The skill rating after the run (#133): a count from the rating before to after, + green / − red, the rank, why it
+// didn't move, and a rank-up moment (the badge grows in with a glow) that never blocks the buttons. t: seconds since
+// the review opened.
+static void ratingBox(const App& a, float t) {
+  const Palette& p = pal();
+  const RatingChange& c = *a.reviewRating;
+  beginBox("rating");
+  if (!c.counted) {  // a partial run: whole runs with notes always count
+    text(tr("Partial run: rating unchanged"), 15, ExtraBold, p.soft);
+    ImGui::EndChild();
+    return;
+  }
+  const long from = std::lround(c.before), to = std::lround(c.after), d = to - from;
+  const float k = std::min(t / COUNT_S, 1.0f), shown = from + (to - from) * (1 - (1 - k) * (1 - k) * (1 - k));  // ease-out
+  const Rank rk = rank(std::round(shown));
+  const ImU32 rc = rankColor(rk.index);
+  const bool up = c.rankAfter.index > c.rankBefore.index;  // a rank-down is shown quietly
+  const float u = up ? std::clamp((t - COUNT_S) / RANKUP_S, 0.0f, 1.0f) : 1;  // the rank-up moment, after the count
+  // the badge: a disc in the rank's colour; on a rank-up it grows in (overshooting a little) inside a fading glow
+  const ImVec2 o = ImGui::GetCursorScreenPos(), cen = o + ImVec2(30, 30);
+  ImGui::Dummy({60, 60});
+  float grow = 1;
+  if (up && t >= COUNT_S && u < 1) {
+    const float g = std::min(u * 3, 1.0f), s = 1.7f;  // the first third: an ease-out-back from 0.6 to 1
+    grow = 0.6f + 0.4f * (1 + (s + 1) * std::pow(g - 1, 3.0f) + s * std::pow(g - 1, 2.0f));
+    for (int i = 0; i < 3; i++) dl()->AddCircleFilled(cen, 28 + 10 * (i + 1) * u, col(fade(rc, 0.45f * (1 - u) / (i + 1))), 48);
+  }
+  dl()->AddCircleFilled(cen, 27 * grow, col(mix(p.raised, rc, 0.22f)), 48);
+  dl()->AddCircle(cen, 27 * grow, col(rc), 48, 3);
+  drawIcon(dl(), "star", cen, 26 * grow, col(rc));
+  ImGui::SameLine(0, 16);
+  ImGui::BeginGroup();
+  sectionLabel(tr("YOUR SKILL RATING"));
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 4);
+  text(std::to_string(std::lround(shown)), 30, Black, p.text);
+  if (d) {
+    ImGui::SameLine(0, 10);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 9);
+    text((d > 0 ? "+" : "−") + std::to_string(std::labs(d)), 18, Black, d > 0 ? p.goSoft : p.wrong);
+  }
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 6);
+  text(c.provisional ? trf("%s · provisional", rk.name.c_str()) : rk.name, 14, ExtraBold, rc);
+  ImGui::EndGroup();
+  // one line under it: the rank reached, or why it didn't move
+  std::string why = up ? trf("You reached %s!", c.rankAfter.name.c_str())
+                  : d ? ""
+                  : a.reviewSong <= c.before - CLAMP_GAP ? tr("No change: this song is well below your level")
+                  : a.reviewSong >= c.before + CLAMP_GAP ? tr("Too hard to count against you")
+                                                         : tr("No change this run");
+  if (!why.empty()) {
+    ImGui::PushTextWrapPos(0);
+    text(why, up ? 17 : 14, up ? Black : ExtraBold, up ? fade(rankColor(c.rankAfter.index), t >= COUNT_S ? std::min(u * 4, 1.0f) : 0) : p.soft);
+    ImGui::PopTextWrapPos();
+  }
+  ImGui::EndChild();
 }
 
 static void reviewModal(App& a) {
@@ -1020,6 +1190,16 @@ static void reviewModal(App& a) {
   }
   ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 8);
   centred(best, 14, ExtraBold, r.whole && before.plays && r.score > before.best ? p.gold : p.soft);
+  // the skill rating (only with the rating on and my instrument rated)
+  static double shownAt = 0;
+  if (ImGui::IsWindowAppearing()) shownAt = ImGui::GetTime();
+  if (a.reviewRating) {
+    const float t = float(ImGui::GetTime() - shownAt);
+    ratingBox(a, t);
+#ifndef __EMSCRIPTEN__
+    if (t < COUNT_S + RANKUP_S) glfwPostEmptyEvent();  // keep the frames coming while it moves (the loop idles otherwise)
+#endif
+  }
 
   // the score ring and the rows
   beginBox("score");
@@ -1101,6 +1281,96 @@ static void reviewModal(App& a) {
   ImGui::EndPopup();
 }
 
+// ---------------- Find my level: the banner over the excerpt, the summary at the end ----------------
+static void placementBanner(App& a, float w) {
+  const Palette& p = pal();
+  beginCard("placement", {w, 0});
+  const float iw = ImGui::GetContentRegionAvail().x, bw = textSize(tr("Skip"), 15, ExtraBold).x + ui::touch;
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  const float tx = ui::narrow() ? 0 : 56;  // a phone: no icon, the text takes the room
+  if (tx) {
+    dl()->AddRectFilled(o, o + ImVec2(44, 44), col(p.goTint), ui::radiusSmall);
+    drawIcon(dl(), "sparkles", o + ImVec2(22, 22), 22, col(p.goSoft));
+  }
+  ImGui::SetCursorScreenPos(o + ImVec2(tx, 0));
+  ImGui::BeginGroup();
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + iw - tx - bw - 12);
+  ImGui::PushFont(font(Black), 17);
+  const int n = std::min((int)a.place.done.size() + 1, PLACEMENT_EXCERPTS);
+  ImGui::TextWrapped("%s", trf("Find my level · %d of %d · %s", n, PLACEMENT_EXCERPTS, instName(myInstrument(a.set)).c_str()).c_str());
+  ImGui::PopFont();
+  ImGui::PushFont(font(SemiBold), 14);
+  ImGui::PushStyleColor(ImGuiCol_Text, a.place.partial ? p.octave : p.muted);
+  ImGui::TextWrapped("%s", a.place.partial ? tr("That run stopped before the end of bar 8. Press Play to try again from the start.")
+                                           : tr("Play bars 1 to 8 along with John. Press Play when you're ready: the mic turns on then."));
+  ImGui::PopStyleColor();
+  ImGui::PopFont();
+  ImGui::PopTextWrapPos();
+  ImGui::EndGroup();
+  const float h = std::max(47.0f, ImGui::GetItemRectSize().y);
+  ImGui::SetCursorScreenPos({o.x + iw - bw, o.y + (h - 47) / 2});
+  if (secondaryButton(L("Skip").c_str(), nullptr, bw)) endPlacement(a, false, true);
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Stop the test. Your rating stays as it was."));
+  ImGui::SetCursorScreenPos({o.x, o.y + h});
+  ImGui::Dummy({iw, 0});
+  endCard();
+  ImGui::Dummy({0, 8});
+}
+
+static void placementSummary(App& a) {
+  if (!a.place.summary) return;
+  if (!ImGui::IsPopupOpen("###placement")) ImGui::OpenPopup("###placement");
+  const Palette& p = pal();
+  const ImVec2 vs = ImGui::GetMainViewport()->Size;
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
+  ImGui::SetNextWindowSize({std::min(480.0f, vs.x - 24), 0});
+  ImGui::SetNextWindowSizeConstraints({0, 0}, {FLT_MAX, vs.y - 24});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {28, 28});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 20);
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {10, 14});
+  const bool open = ImGui::BeginPopupModal("###placement", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
+  ImGui::PopStyleVar(3);
+  if (!open) return;
+  const float w = ImGui::GetContentRegionAvail().x, right = ImGui::GetCursorScreenPos().x + w;
+  sectionLabel(tr("FIND MY LEVEL"));
+  centred(tr("Here's your level"), 30, Black, p.text);
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 6);
+  centred(instName(myInstrument(a.set)), 15, SemiBold, p.muted);
+  // the rating before → after, then the rank
+  const std::string from = std::to_string(std::lround(a.place.start.r)), to = std::to_string(std::lround(a.place.now.r));
+  const float fw = textSize(from, 26, Black).x, tw = textSize(to, 48, Black).x, total = fw + 16 + 24 + 16 + tw;
+  const ImVec2 o = {ImGui::GetWindowPos().x + (ImGui::GetWindowWidth() - total) / 2, ImGui::GetCursorScreenPos().y};
+  ImGui::Dummy({w, 58});
+  dl()->AddText(font(Black), 26, o + ImVec2(0, 18), col(p.muted), from.c_str());
+  drawIcon(dl(), "chevron-right",o + ImVec2(fw + 16 + 12, 33), 24, col(p.muted));
+  dl()->AddText(font(Black), 48, o + ImVec2(fw + 56, 0), col(p.text), to.c_str());
+  const Rank rk = rank(a.place.now.r);
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 8);
+  centred(provisional(a.place.now.rd) ? trf("%s · provisional", rk.name.c_str()) : rk.name, 17, Black, rankColor(rk.index));
+  // the excerpts played
+  beginBox("excerpts");
+  if (a.place.done.empty()) {
+    ImGui::PushTextWrapPos(0);
+    text(tr("No songs fit this instrument as written yet, so your rating stays as it was."), 14, ExtraBold, p.soft);
+    ImGui::PopTextWrapPos();
+  }
+  const float rowsRight = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 16;
+  for (auto& d : a.place.done) {
+    const auto m = a.meta.find(d.song.id);
+    text(m != a.meta.end() ? m->second.title : d.song.id, 15, ExtraBold, p.text);
+    textRight(std::to_string(d.score) + "%", 15, Black, d.score >= PLACEMENT_UP ? p.goSoft : d.score < PLACEMENT_DOWN ? p.wrong : p.text, rowsRight);
+  }
+  if (!a.place.done.empty() && a.place.done.size() < PLACEMENT_EXCERPTS)  // ended early: placementNext() found nothing that way
+    text(tr("No more songs to try at this level"), 14, ExtraBold, p.muted);
+  ImGui::EndChild();
+  ImGui::Dummy({0, 2});
+  if (primaryButton(L("Done").c_str(), "check", right - ImGui::GetCursorScreenPos().x)) {
+    endPlacement(a, true, true);
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndPopup();
+}
+
 // ---------------- the page ----------------
 void practicePage(App& a) {
   if (!a.song) {
@@ -1123,6 +1393,7 @@ void practicePage(App& a) {
   const std::vector<NoteResult> notes = runSoFar(a);
   const RunSummary live = summarize(s, notes);
   ImGui::BeginGroup();
+  if (a.place.on) placementBanner(a, mainW);
   header(a, mainW);
   // the whole song fills the height left above the transport; 1 or 3 lines are as tall as their lines, up to that
   // height (then they scroll inside), so the transport stays in view
@@ -1159,4 +1430,5 @@ void practicePage(App& a) {
     ImGui::EndChild();
   }
   reviewModal(a);
+  placementSummary(a);
 }

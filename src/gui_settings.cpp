@@ -440,6 +440,57 @@ static void addPicker(App& a) {
   if (drawTile("##create", "plus", tr("Create your own"), true)) newInstrument(a), a.addingInstrument = false;
 }
 
+// The skill rating (#129): on or off, each of my instruments' rank and rating, and a starting level for the ones
+// without a rating yet. Turning it off hides the rating everywhere and keeps it in progress.json.
+static void ratingCard(App& a, float W) {
+  const auto& ins = a.set.instruments;
+  beginCard("rating", {W, 0});
+  row(tr("Skill rating"), tr("A number and a rank for each instrument, like in chess. Every whole song you play moves it."), 44, 26, !a.set.rating,
+      [&] { toggle("##rating", &a.set.rating); });
+  for (size_t i = 0; a.set.rating && i < ins.size(); i++) {
+    const std::string id = ins[i], name = instName(id, a.set.whistle, a.set.harp);
+    const bool last = i + 1 == ins.size();
+    ImGui::PushID(id.c_str());
+    if (auto it = a.progress.ratings.find(id); it != a.progress.ratings.end()) {
+      const Rank rk = rank(it->second.r);
+      const std::string v = rk.name + "  " + std::to_string((int)std::lround(it->second.r));
+      const float vw = font(Black)->CalcTextSizeA(17, FLT_MAX, 0, v.c_str()).x;
+      // Find my level (#137): only with a mic; the test opens in Practice
+      const float fw = Audio::hasMic() ? font(ExtraBold)->CalcTextSizeA(15, FLT_MAX, 0, tr("Find my level")).x + 23 + ui::touch : 0;
+      row(name.c_str(), provisional(it->second.rd) ? tr("Still settling: it moves faster over your first songs.") : "", vw + (fw ? fw + 16 : 0), fw ? 47 : 24, last, [&] {
+        if (fw) {
+          const float y = ImGui::GetCursorPosY();
+          const bool can = placementPossible(it->second.r, placementSongs(a, id));  // no song near the rating: nothing to learn
+          ImGui::BeginDisabled(!can);
+          if (secondaryButton(L("Find my level").c_str(), "mic", fw)) startPlacement(a, id, it->second, false);
+          ImGui::EndDisabled();
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", can ? tr("Play up to three short pieces along with John: the mic sets your rating. It turns on only when you press Play.")
+                                        : tr("Not enough songs at your level to test yet"));
+          ImGui::SameLine(0, 16);
+          ImGui::SetCursorPosY(y + (47 - 24) / 2);
+        }
+        ImGui::PushFont(font(Black), 17);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(rankColor(rk.index)), "%s", v.c_str());
+        ImGui::PopFont();
+      });
+    } else
+      row(name.c_str(), tr("Not rated yet. Pick where you start:"), 240, ImGui::GetFrameHeight(), last, [&] {
+        ImGui::SetNextItemWidth(240);
+        if (ImGui::BeginCombo("##level", tr("Choose your level"))) {
+          for (int l = 0; l < 4; l++)
+            if (ImGui::Selectable((std::string(confidenceName(l)) + "###" + std::to_string(l)).c_str())) {
+              a.progress.ratings[id] = startRating(l);
+              try { saveProgress(a.progress); } catch (const std::exception&) {}  // e.g. a read-only folder: kept in memory
+            }
+          ImGui::EndCombo();
+        }
+      });
+    ImGui::PopID();
+  }
+  endCard();
+}
+
 static void instrumentsSection(App& a) {
   const Palette& p = pal();
   const float W = std::min(ImGui::GetContentRegionAvail().x, 860.0f);
@@ -478,6 +529,8 @@ static void instrumentsSection(App& a) {
     addPicker(a);
     endCard();
   }
+  ImGui::Dummy({0, 12});
+  ratingCard(a, W);
 }
 
 // A paper bar showing what the Sheet toggles do: fingering charts, lyrics, note names. The score stays ink on paper.

@@ -178,7 +178,9 @@ std::vector<std::string> coachTips(const Song& s, const RunSummary& r, const Ins
 
 // ---------------- saved progress ----------------
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SongProgress, best, last, plays, lastPlayed)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Progress, songs, days, recent)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(RatingPoint, day, r)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Rating, r, rd, lastDay, history)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Progress, songs, days, recent, ratings)
 
 Progress loadProgress() {
   const fs::path f = dataDir() / "progress.json";

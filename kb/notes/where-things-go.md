@@ -21,6 +21,7 @@ One area, one set of files:
 | Viewer language: `tr()`, language files | `src/i18n.cpp` | `i18n.hpp` | `tests/core/i18n.cpp` | |
 | Play order, synth, pitch detection, voices | `src/sound.cpp` | `sound.hpp` | `tests/core/sound.cpp` | `practice.json` |
 | Practice progress: hold length, run summary, coach tips, `progress.json`, streaks, dates | `src/progress.cpp` | `progress.hpp` | `tests/core/progress.cpp` | `progress.json` |
+| Skill rating: Glicko update, start levels, effective song rating, ranks (`Progress::ratings`) | `src/rating.cpp` | `rating.hpp` | `tests/core/rating.cpp` | `rating.json` |
 | ABC / MusicXML import | `src/abc.cpp`, `src/musicxml.cpp` | `import.hpp` | `tests/core/abc.cpp`, `tests/core/musicxml.cpp` | `import.json` |
 | Transcription, Import audio, Demucs | `src/transcribe.cpp`, `src/import_audio.cpp` | `transcribe.hpp` | `tests/core/transcribe.cpp` | `import.json` |
 

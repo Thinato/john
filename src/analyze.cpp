@@ -77,6 +77,71 @@ Playability playability(const Song& s, const Instrument& in) {
   return p;
 }
 
+// ---- song rating (#131) ----
+namespace {
+// Weights, tuned on the bundled lessons and demo songs (kb/notes/song-difficulty-rating.md has the table and how to re-tune).
+constexpr double RATING_BASE = 450;         // slow notes in an octave and nothing else: a first lesson (with its -50, 400)
+constexpr double RATING_FREE_NPS = 1;       // one note a second leaves time to place every finger: speed starts after it
+constexpr double RATING_PER_NPS = 250;      // the dominant term: a 4-notes-a-second reel gets +750 from speed alone
+constexpr int RATING_FREE_SPAN = 12;        // an octave is the range of a first tune
+constexpr double RATING_PER_SEMI = 8;       // each semitone past it: more notes to know, a register to cross
+constexpr double RATING_HARD = 1500;        // x hard-note weight per note: 10% half-holes (or bends) adds 150
+constexpr double RATING_ORNAMENT = 200;     // x ornament weight per note: how often the ornaments come
+constexpr double RATING_SKILL = 125;        // x the ornament weight of each kind used: knowing how to roll is +250
+constexpr double RATING_ACCIDENTAL = 400;   // x accidentals shown per note: reading outside the key signature
+constexpr double RATING_FREE_NOTES = 48;    // a short lesson tune
+constexpr double RATING_PER_DOUBLING = 70;  // each doubling of the notes played past it (repeats count): stamina, memory
+constexpr double RATING_OUT = 1000;         // x notes left out per note (NoFit): the player has to rewrite them
+constexpr double RATING_COMPOUND = 40;      // 6/8, 9/8, 12/8: the lilt of a jig is harder to count
+constexpr double RATING_ODD = 80;           // 5/x, 7/x, ...: uneven bars
+// the folder nudges it: whoever filed it judged the whole tune
+const std::map<std::string, double> RATING_FOLDER = {{"Lessons", -50}, {"Beginner", -25}, {"Intermediate", 25}, {"Advanced", 75}};
+// ornament weight of a mark the instrument shows; unknown (custom) marks count like a cut
+double ornament(const std::string& t) {
+  static const std::map<std::string, double> w = {
+      {"roll", 2}, {"cran", 2}, {"double_cut", 1.5}, {"trill", 1.5}, {"short_roll", 1.5}, {"turn", 1.5},  // many fingers, fast
+      {"cut", 1}, {"tap", 1}, {"grace", 1},                                                               // one quick grace
+      {"slide", 0.5}, {"vibrato", 0.5},                                                                   // expression
+      {"tongue", 0}, {"breath", 0}, {"staccato", 0}, {"accent", 0}};                                      // no extra skill
+  auto it = w.find(t);
+  return it == w.end() ? 1 : it->second;
+}
+}  // namespace
+
+int songRating(const Song& s, const Instrument& in) {
+  const int shift = playability(s, in).shift;  // as the song list plays it
+  const std::vector<Accidental> acc = accidentals(s);  // relative to the key, so the same after the shift
+  const double tickSeconds = 60.0 / ((s.tempo > 0 ? s.tempo : Settings{}.tempo) * (WHOLE / 4.0));
+  int notes = 0, out = 0, accidental = 0, lo = 127, hi = 0;
+  double seconds = 0, hard = 0, orn = 0, skill = 0;
+  std::map<std::string, int> used;  // marks the instrument shows -> times played
+  for (int i : playOrder(s)) {
+    const Event& e = s.events[i];
+    if (e.kind != Kind::Note) continue;
+    seconds += e.len * tickSeconds;  // rests don't count: notes per second while playing
+    if (tiedFrom(s, i)) continue;
+    notes++;
+    const int m = e.midi + shift;
+    lo = std::min(lo, m), hi = std::max(hi, m);
+    if (!in.plays(m)) out++;
+    else if (NoteLevel n = in.level(m); n.level == NoteLevel::Hard) hard += n.weight;
+    accidental += acc[i].shown;
+    if (!e.techniques.empty()) for (auto& t : marks(e.techniques, in).shown) used[t]++;
+  }
+  if (notes == 0) return SONG_RATING_MIN;
+  for (auto& [t, n] : used) orn += n * ornament(t), skill += ornament(t);
+  const std::string meter = parseMeter(s.meter);
+  const int beats = meter.empty() ? 4 : std::stoi(meter);
+  auto folder = RATING_FOLDER.find(s.folder);
+  double r = RATING_BASE + RATING_PER_NPS * std::max(0.0, notes / std::max(seconds, 1e-3) - RATING_FREE_NPS) +
+             RATING_PER_SEMI * std::max(0, hi - lo - RATING_FREE_SPAN) + RATING_HARD * hard / notes +
+             RATING_ORNAMENT * orn / notes + RATING_SKILL * skill + RATING_ACCIDENTAL * accidental / notes +
+             RATING_PER_DOUBLING * std::max(0.0, std::log2(notes / RATING_FREE_NOTES)) + RATING_OUT * out / notes +
+             (compoundMeter(meter) ? RATING_COMPOUND : beats > 3 && beats % 2 && beats % 3 ? RATING_ODD : 0) +
+             (folder == RATING_FOLDER.end() ? 0 : folder->second);
+  return std::clamp((int)std::lround(r), SONG_RATING_MIN, SONG_RATING_MAX);
+}
+
 std::string analyze(const Song& s, const std::optional<Instrument>& player) {
   std::ostringstream o;
   const bool compound = compoundMeter(s.meter);

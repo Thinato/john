@@ -216,6 +216,18 @@ bool secondaryButton(const char* label, const char* ic, float width) {
   return button3d(label, ic, width, ui::touch, 3, 15, ExtraBold, p.raised, p.raisedShadow, p.text);
 }
 
+ImU32 rankColor(int index) {
+  const Palette& p = pal();
+  switch (index) {
+    case 0: return p.soft;                      // Beginner
+    case 1: return p.go;                        // Apprentice
+    case 2: return p.info;                      // Player
+    case 3: return mix(p.info, p.wrong, 0.5f);  // Skilled: purple
+    case 4: return p.octave;                    // Expert
+    default: return p.gold;                     // Master
+  }
+}
+
 bool dangerButton(const char* label, const char* ic, float width) {
   const Palette& p = pal();
   return button3d(label, ic, width, ui::touch, 3, 15, ExtraBold, p.wrong, mix(p.wrong, IM_COL32_BLACK, 0.35f), IM_COL32_WHITE);

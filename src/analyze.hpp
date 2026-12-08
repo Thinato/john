@@ -37,6 +37,12 @@ struct Playability {
   int notes = 0;
 };
 Playability playability(const Song& s, const Instrument& in);
+// How hard the song is to play on `in`, as a rating on the players' scale (#131): 400 = just starting, 1500 = advanced.
+// Mostly notes per second at the stored tempo, plus range, hard notes, ornaments, accidentals, length, meter and a
+// small nudge from the folder. Played as the song list would play it (at playability()'s shift; NoFit: its best
+// shift, the notes left out count extra). Repeats count as played. 300..2400; kb/notes/song-difficulty-rating.md.
+constexpr int SONG_RATING_MIN = 300, SONG_RATING_MAX = 2400;
+int songRating(const Song& s, const Instrument& in);
 // Deterministic technique candidates + range report (on the song's instrument). The candidates are for `player`
 // (default the song's instrument): marks it lists as they are, equivalents named as such, hidden ones left out (#86).
 std::string analyze(const Song& s, const std::optional<Instrument>& player = std::nullopt);

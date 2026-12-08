@@ -11,3 +11,4 @@
 #include "import.hpp"
 #include "transcribe.hpp"
 #include "progress.hpp"
+#include "rating.hpp"
