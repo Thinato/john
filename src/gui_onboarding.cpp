@@ -5,6 +5,7 @@
 #include "gui.hpp"
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 namespace {
 // The screens, in order. FindLevel is #137's slot: skipped until hasFindLevel() says it has something to show.
@@ -17,15 +18,15 @@ struct Flow {
   std::map<std::string, int> level;  // id -> 0..3 (startRating()), -1 = not picked yet
   int rating = -1;                   // the opt-in: 1 yes, 0 no, -1 not picked yet
   bool shown = false, focus = false;  // drawn last frame; take the keyboard focus next frame
+  std::string placing;               // Find my level is testing this instrument (Practice shows it, this window waits)
+  std::set<std::string> placed;      // instruments whose test ended with a new rating
 };
 Flow f;
 
 ImU32 col(ImU32 c) { return ImGui::GetColorU32(c); }  // faded inside BeginDisabled()
 
-// Find my level (#137) goes here: an optional mic test after the rating opt-in that adjusts the starting ratings.
-// Not built yet, so the step is skipped. To build it: return f.rating == 1 and draw the test in findLevelStep().
-bool hasFindLevel() { return false; }
-void findLevelStep(App&, float) {}
+// Find my level (#137): an optional mic test after the rating opt-in, per instrument; only with the rating on and a mic.
+bool hasFindLevel() { return f.rating == 1 && Audio::hasMic(); }
 
 int move(int step, int dir) {
   do step += dir;
@@ -257,6 +258,46 @@ void ratingStep(App&, float w) {
   centred(tr("You can turn it on or off any time in Settings."), SemiBold, 14, p.muted, w);
 }
 
+// Find my level (#137): each instrument's starting rating and a button that opens its test in Practice.
+void findLevelStep(App& a, float w) {
+  const Palette& p = pal();
+  heading(tr("Find your level?"),
+          tr("Optional: play up to three short pieces along with John and the mic sets where you start. Or go on and start where you said."), w);
+  beginCard("find", {w, 0});
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const float iw = ImGui::GetContentRegionAvail().x;
+  for (size_t i = 0; i < f.chosen.size(); i++) {
+    const std::string& id = f.chosen[i];
+    const auto in = findInstrument(id, a.set.whistle, a.set.harp);
+    const auto it = a.progress.ratings.find(id);
+    const Rating r = it != a.progress.ratings.end() ? it->second : startRating(std::max(0, f.level[id]));
+    const bool tested = f.placed.count(id);
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    if (i) dl->AddLine(o - ImVec2(0, 6), o + ImVec2(iw, -6), col(p.line));
+    dl->AddRectFilled(o, o + ImVec2(44, 44), col(p.raised), ui::radiusSmall);
+    drawIcon(dl, in ? instrumentIcon(*in) : "music", o + ImVec2(22, 22), 24, col(p.soft));
+    const std::string label = tested ? tr("Test again") : tr("Find my level");
+    const float bw = font(ExtraBold)->CalcTextSizeA(15, FLT_MAX, 0, label.c_str()).x + 23 + ui::touch;  // secondaryButton with an icon
+    const Rank rk = rank(r.r);
+    const int num = (int)std::lround(r.r);
+    const std::string level = tested ? trf("Your level: %d · %s", num, rk.name.c_str()) : trf("You start at %d · %s", num, rk.name.c_str());
+    const bool under = iw - bw - 58 < 220;  // a phone: the button under the name, full width
+    dl->PushClipRect(o, o + ImVec2(under ? iw : iw - bw - 8, 44), true);
+    dl->AddText(font(Black), 17, o + ImVec2(58, 1), col(p.text), (in ? instName(*in) : id).c_str());
+    dl->AddText(font(ExtraBold), 13, o + ImVec2(58, 24), col(tested ? rankColor(rk.index) : p.muted), level.c_str());
+    dl->PopClipRect();
+    ImGui::SetCursorScreenPos(under ? o + ImVec2(0, 56) : o + ImVec2(iw - bw, -1));
+    ImGui::PushID(id.c_str());
+    if (secondaryButton((label + "###find").c_str(), "mic", under ? iw : bw)) f.placing = id, startPlacement(a, id, r, true);
+    ImGui::PopID();
+    ImGui::SetCursorScreenPos(o);
+    ImGui::Dummy({iw, (under ? 56 + 47.0f : 46.0f) + (i + 1 < f.chosen.size() ? 10.0f : 0.0f)});
+  }
+  endCard();
+  ImGui::Dummy({0, 8});
+  centred(tr("The mic turns on only when you press Play on each piece, and you can stop the test any time."), SemiBold, 14, p.muted, w);
+}
+
 void doneStep(App& a, float w) {
   const Palette& p = pal();
   const bool rated = f.rating == 1;
@@ -327,7 +368,14 @@ void openOnboarding(App& a, const std::string& step) {
 
 void onboarding(App& a) {
   if (a.set.onboarded) { f.shown = false; return; }
+  if (a.place.on) return;  // Find my level's excerpts are on the Practice page; the answers wait in `f`
   if (!f.shown) start(a);  // a first launch, or after Delete all my data
+  if (!f.placing.empty()) {  // back from Find my level (Done or Skip): on to the next screen once every instrument has a level
+    if (a.place.saved) f.placed.insert(f.placing);
+    f.placing.clear();
+    f.focus = true;
+    if (std::all_of(f.chosen.begin(), f.chosen.end(), [](auto& id) { return f.placed.count(id); })) f.step = move(f.step, 1);
+  }
   const Palette& p = pal();
   const ImGuiIO& io = ImGui::GetIO();
   const bool phone = ui::narrow();

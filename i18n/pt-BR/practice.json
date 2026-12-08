@@ -120,5 +120,13 @@
  "You reached %s!": "Você alcançou o nível %s!",
  "No change: this song is well below your level": "Sem mudança: esta música está bem abaixo do seu nível",
  "Too hard to count against you": "Difícil demais para contar contra você",
- "No change this run": "Sem mudança nesta rodada"
+ "No change this run": "Sem mudança nesta rodada",
+ "Find my level · %d of %d · %s": "Descobrir meu nível · %d de %d · %s",
+ "That run stopped before the end of bar 8. Press Play to try again from the start.": "Essa rodada parou antes do fim do compasso 8. Aperte Tocar para tentar de novo desde o início.",
+ "Play bars 1 to 8 along with John. Press Play when you're ready: the mic turns on then.": "Toque os compassos 1 a 8 junto com o John. Aperte Tocar quando estiver pronto: só então o microfone liga.",
+ "Stop the test. Your rating stays as it was.": "Parar o teste. Seu nível fica como estava.",
+ "FIND MY LEVEL": "DESCOBRIR MEU NÍVEL",
+ "Here's your level": "Este é o seu nível",
+ "No songs fit this instrument as written yet, so your rating stays as it was.": "Ainda não há músicas que caibam neste instrumento como escritas, então seu nível fica como estava.",
+ "Done": "Concluir"
 }

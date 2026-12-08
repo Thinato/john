@@ -38,5 +38,13 @@
  "A number and a rank for each instrument, like in chess. Every whole song you play moves it.": "Um número e uma categoria para cada instrumento, como no xadrez. Cada música que você toca inteira mexe nele.",
  "Still settling: it moves faster over your first songs.": "Ainda se ajustando: muda mais rápido nas primeiras músicas.",
  "Not rated yet. Pick where you start:": "Ainda sem nível. Escolha de onde começar:",
- "Choose your level": "Escolha o seu nível"
+ "Choose your level": "Escolha o seu nível",
+ "Find your level?": "Quer descobrir o seu nível?",
+ "Optional: play up to three short pieces along with John and the mic sets where you start. Or go on and start where you said.": "Opcional: toque até três trechos curtos junto com o John e o microfone define de onde você começa. Ou siga em frente e comece onde você disse.",
+ "Find my level": "Descobrir meu nível",
+ "Test again": "Testar de novo",
+ "Your level: %d · %s": "Seu nível: %d · %s",
+ "You start at %d · %s": "Você começa em %d · %s",
+ "The mic turns on only when you press Play on each piece, and you can stop the test any time.": "O microfone só liga quando você aperta Tocar em cada trecho, e você pode parar o teste a qualquer momento.",
+ "Play up to three short pieces along with John: the mic sets your rating. It turns on only when you press Play.": "Toque até três trechos curtos junto com o John: o microfone define o seu nível. Ele só liga quando você aperta Tocar."
 }
