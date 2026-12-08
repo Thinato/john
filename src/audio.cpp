@@ -2,6 +2,9 @@
 #include "audio.hpp"
 #include <algorithm>
 #include <iterator>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>  // EM_ASM_INT: hasMic()
+#endif
 
 constexpr int RING = 1 << 15;  // ~0.7 s of mic audio at 48 kHz
 
@@ -88,6 +91,24 @@ bool Audio::startMic() {
 void Audio::stopMic() {
   if (d_->inInit) ma_device_uninit(&d_->in);
   d_->inInit = false;
+}
+
+bool Audio::hasMic() {
+#ifdef __EMSCRIPTEN__
+  return EM_ASM_INT({ return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); });
+#else
+  // ponytail: asked once per run (it lists the devices, never opens one); a mic plugged in later shows after a restart
+  static const bool has = [] {
+    ma_context ctx;
+    if (ma_context_init(nullptr, 0, nullptr, &ctx) != MA_SUCCESS) return false;
+    ma_device_info* capture = nullptr;
+    ma_uint32 n = 0;
+    const bool ok = ma_context_get_devices(&ctx, nullptr, nullptr, &capture, &n) == MA_SUCCESS && n > 0;
+    ma_context_uninit(&ctx);
+    return ok;
+  }();
+  return has;
+#endif
 }
 
 bool Audio::micOn() const { return d_->inInit; }

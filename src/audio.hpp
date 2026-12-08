@@ -25,6 +25,7 @@ class Audio {
   int micRate() const;
   int latest(float* out, int n) const;  // copies the most recent n mic samples, returns n (or 0 when off)
   long long micSamples() const;         // mic samples received since startMic(): tells new audio from old
+  static bool hasMic();                 // a mic could be opened: desktop, a capture device exists; web, getUserMedia does
 
   std::string error;
 
