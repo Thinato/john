@@ -28,6 +28,28 @@ Rank rank(double r) {
 
 bool provisional(double rd) { return rd > RD_PROVISIONAL; }
 
+static const double Q = std::log(10.0) / 400, PI = std::acos(-1.0);
+static const double G = 1 / std::sqrt(1 + 3 * Q * Q * SONG_RD * SONG_RD / (PI * PI));  // Glicko g() of a song's RD
+static double expected(double me, double song) { return 1 / (1 + std::pow(10.0, -G * (me - song) / 400)); }
+
+int expectedScore(double me, double song) {
+  return (int)std::lround(SCORE_ZERO + (SCORE_FULL - SCORE_ZERO) * expected(me, song));
+}
+
+Challenge challenge(double me, double song) {
+  const double gap = song - me;
+  return gap <= -CLAMP_GAP ? Challenge::Easy : gap < CLAMP_GAP ? Challenge::Level : gap <= 400 ? Challenge::Stretch : Challenge::TooHard;
+}
+
+std::string challengeName(Challenge c) {
+  switch (c) {
+    case Challenge::Easy: return tr("Easy for you");
+    case Challenge::Level: return tr("Your level");
+    case Challenge::Stretch: return tr("Challenge");
+    default: return tr("Too hard");
+  }
+}
+
 RatingChange rateRun(Progress& p, const std::string& instrument, double songRating, const RunSummary& run,
                      const std::string& today) {
   RatingChange c;
@@ -41,9 +63,7 @@ RatingChange rateRun(Progress& p, const std::string& instrument, double songRati
   const int idle = dayNumber(today) - dayNumber(me.lastDay);
   if (dayNumber(me.lastDay) >= 0 && idle > 0) me.rd = std::min(RD_START, std::sqrt(me.rd * me.rd + RD_GROWTH * RD_GROWTH * idle));
   // one Glicko-1 game against the song (step 2), with a continuous outcome
-  const double q = std::log(10.0) / 400, pi = std::acos(-1.0);
-  const double g = 1 / std::sqrt(1 + 3 * q * q * SONG_RD * SONG_RD / (pi * pi));
-  const double e = 1 / (1 + std::pow(10.0, -g * (me.r - songRating) / 400));
+  const double q = Q, g = G, e = expected(me.r, songRating);
   const double s = std::clamp((run.score - SCORE_ZERO) / (SCORE_FULL - SCORE_ZERO), 0.0, 1.0);
   const double d2inv = q * q * g * g * e * (1 - e), denom = 1 / (me.rd * me.rd) + d2inv;
   double delta = q / denom * g * (s - e);

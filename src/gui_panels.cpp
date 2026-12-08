@@ -91,7 +91,7 @@ void poll(App& a) {
       Instrument in = instrumentOf(s.value_or(Song{}));
       m = {t, s ? s->folder : "", s && !s->title.empty() ? songText(*s, s->title) : id, in, s ? deletedName(*s) : "",
            s ? playability(*s, myInstrument(a.set)) : Playability{}, s ? s->key : Key{}, s ? s->meter : "",
-           s ? s->tempo : 0};  // an unreadable file stays listed
+           s ? s->tempo : 0, s ? songRating(*s, myInstrument(a.set)) : 0};  // an unreadable file stays listed
     }
   }
   std::erase_if(a.meta, [&](auto& kv) { return std::find(a.ids.begin(), a.ids.end(), kv.first) == a.ids.end(); });

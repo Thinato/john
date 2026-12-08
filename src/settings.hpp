@@ -31,6 +31,8 @@ struct Settings {
   bool lyrics = true;               // the sheet shows the song's lyrics (they are kept and exported either way)
   std::vector<std::string> instruments = {"whistle"};  // my instruments (#24), ids; loadSettings() keeps `instrument`
                                                        // (the one being practised) in it; a file without it gets {instrument}
+  bool onboarded = false;           // the first-launch onboarding (#132) was finished or skipped
+  bool rating = false;              // skill rating on (#129): rating numbers, challenge tags, the rating change after a run
   bool operator==(const Settings&) const = default;
 };
 Settings loadSettings();                    // missing keys -> defaults; unreadable file -> all defaults

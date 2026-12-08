@@ -42,7 +42,7 @@ fs::path dataDir() {
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Settings, hints, zoom, light, tempo, countIn, metronome, volume, sound,
                                                 gate, latencyMs, tolerance, instrument, whistle, allSongs, language,
                                                 solfege, solfegeKeys, harp, allMarks, lyrics,
-                                                instruments)
+                                                instruments, onboarded, rating)
 
 Settings loadSettings() {
   Settings s;

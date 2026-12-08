@@ -138,3 +138,13 @@ TEST(rating_progress_file) {
     saveProgress(p);
     assert(loadProgress() == p);
 }
+
+  // expected score and challenge tags (shared by the Songs page, Home and the MCP tools)
+TEST(rating_expected_and_challenge) {
+    assert(expectedScore(1000, 1000) == 68 && expectedScore(1000, 600) > 85 && expectedScore(1000, 1600) < 50);
+    assert(expectedScore(1000, 3000) >= 40 && expectedScore(1000, -1000) <= 95);
+    assert(challenge(1000, 850) == Challenge::Easy && challenge(1000, 851) == Challenge::Level);
+    assert(challenge(1000, 1149) == Challenge::Level && challenge(1000, 1150) == Challenge::Stretch);
+    assert(challenge(1000, 1400) == Challenge::Stretch && challenge(1000, 1401) == Challenge::TooHard);
+    assert(challengeName(Challenge::Level) == "Your level");
+}

@@ -60,7 +60,8 @@ inline bool narrow() { return ImGui::GetIO().DisplaySize.x < tabBarBelow; }
 // Widgets. Labels follow ImGui ("Text###id", see L()); every widget is keyboard-focusable and returns true when pressed.
 bool primaryButton(const char* label, const char* icon = nullptr, float width = 0);  // green, 3D press; one per screen
 bool secondaryButton(const char* label, const char* icon = nullptr, float width = 0);
-bool dangerButton(const char* label, const char* icon = nullptr, float width = 0);    // red: deletes something for good
+bool dangerButton(const char* label, const char* icon = nullptr, float width = 0);
+ImU32 rankColor(int index);  // a rank's colour (Rank::index 0 Beginner .. 5 Master, rating.hpp)    // red: deletes something for good
 bool iconButton(const char* id, const char* icon, const char* tooltip = nullptr);     // 44 x 44, icon only
 bool segmented(const char* id, int& v, std::initializer_list<const char*> options, float width = 0);  // radio group
 bool chip(const char* label, bool on = false);  // a pill: filters, tags
@@ -99,6 +100,7 @@ struct App {
   struct Meta {
     fs::file_time_type mtime{}; std::string folder, title; Instrument in; std::string deleted; Playability play;
     Key key; std::string meter; int tempo = 0;  // the Songs page's rows and search
+    int rating = 0;                 // songRating() on my instrument (#131), full speed; recomputed with playability
   };
   std::vector<Instrument> catalog;   // the instruments meta was computed with: a change (editor, agent) judges every song again
   std::optional<Instrument> editing; // Settings' instrument editor (#85): the custom instrument being created or edited

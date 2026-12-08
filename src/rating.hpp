@@ -54,6 +54,15 @@ struct Rank {
 Rank rank(double r);           // of the rating rounded to a whole number, as shown
 bool provisional(double rd);   // rd > RD_PROVISIONAL: show "provisional" next to the rating
 
+// The score (%, 40..95) a player rated `me` is expected to get on a song of effective rating `song`: the Glicko
+// expected outcome mapped back through s = (score − 40) / 55. 67 at an even match.
+int expectedScore(double me, double song);
+// How a song (its effective rating) compares with the player's rating, for the challenge tags and "For you":
+// Easy: 150 or more below; Level: within 150; Stretch: 150..400 above; TooHard: more than 400 above.
+enum class Challenge { Easy, Level, Stretch, TooHard };
+Challenge challenge(double me, double song);
+std::string challengeName(Challenge c);  // tr(): "Easy for you", "Your level", "Challenge", "Too hard"
+
 struct RatingChange {
   bool counted = false;        // false: the run changed nothing (partial, no notes, or no rating for the instrument)
   double before = 0, after = 0, delta = 0;  // ratings and after − before (0 when not counted)
