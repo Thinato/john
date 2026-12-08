@@ -93,6 +93,9 @@ struct PlacementRun { PlacementSong song; int score = 0; };  // an excerpt playe
 // easier ones, otherwise the one nearest `rating` (the rating after the runs so far). A song is never used twice; ties
 // go to the earlier candidate.
 std::string placementNext(double rating, const std::vector<PlacementRun>& done, const std::vector<PlacementSong>& candidates);
+// The test can tell something: a candidate within PLACEMENT_STEP of `rating`. A song further away is too easy to raise
+// the rating or too hard to lower it (the clamps), so a test of only those learns nothing.
+bool placementPossible(double rating, const std::vector<PlacementSong>& candidates);
 // Where an excerpt stops: the index into `order` (playOrder()) of the first event after bar `bars`, or of the first one
 // where the order jumps back (a repeat or a second ending) before that; order.size() when the song is that short.
 int placementEnd(const Song& s, const std::vector<int>& order, int bars = PLACEMENT_BARS);

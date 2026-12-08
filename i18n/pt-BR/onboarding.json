@@ -43,6 +43,7 @@
  "Optional: play up to three short pieces along with John and the mic sets where you start. Or go on and start where you said.": "Opcional: toque até três trechos curtos junto com o John e o microfone define de onde você começa. Ou siga em frente e comece onde você disse.",
  "Find my level": "Descobrir meu nível",
  "Test again": "Testar de novo",
+ "Not enough songs at your level to test yet": "Ainda não há músicas suficientes no seu nível para o teste",
  "Your level: %d · %s": "Seu nível: %d · %s",
  "You start at %d · %s": "Você começa em %d · %s",
  "The mic turns on only when you press Play on each piece, and you can stop the test any time.": "O microfone só liga quando você aperta Tocar em cada trecho, e você pode parar o teste a qualquer momento.",

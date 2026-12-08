@@ -102,6 +102,10 @@ std::string placementNext(double rating, const std::vector<PlacementRun>& done, 
   return best;
 }
 
+bool placementPossible(double rating, const std::vector<PlacementSong>& candidates) {
+  return std::any_of(candidates.begin(), candidates.end(), [&](auto& c) { return std::abs(c.rating - rating) <= PLACEMENT_STEP; });
+}
+
 int placementEnd(const Song& s, const std::vector<int>& order, int bars) {
   const std::vector<Pos> pos = positions(s);
   int prev = 0;

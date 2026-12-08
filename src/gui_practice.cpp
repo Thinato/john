@@ -167,6 +167,22 @@ static void endPlacement(App& a, bool save, bool back) {
   if (back && !a.place.fromOnboarding) a.page = Screen::Settings, a.settingsSection = 0;
 }
 
+const std::vector<PlacementSong>& placementSongs(App& a, const std::string& instrument) {
+  // ponytail: judged once per instrument (and key) and song count; an edited bundled song shows after a restart
+  static std::map<std::string, std::pair<size_t, std::vector<PlacementSong>>> cache;
+  auto& [n, list] = cache[instrument + " " + a.set.whistle + " " + a.set.harp];
+  if (n == a.ids.size() && n) return list;
+  n = a.ids.size(), list.clear();
+  const auto in = findInstrument(instrument, a.set.whistle, a.set.harp);
+  for (auto& [id, m] : a.meta) {  // the bundled lessons and demo songs (their folders) that fit as written
+    if (!in || !m.deleted.empty() || (m.folder != "Lessons" && m.folder != "Beginner" && m.folder != "Intermediate" && m.folder != "Advanced")) continue;
+    const auto s = loadSong(id);
+    if (s && playability(*s, *in).verdict == Playability::AsWritten)
+      if (const int r = songRating(*s, *in)) list.push_back({id, r});
+  }
+  return list;
+}
+
 void startPlacement(App& a, const std::string& instrument, Rating start, bool fromOnboarding) {
   a.audio.stop();
   a.inRun = false;
@@ -177,11 +193,8 @@ void startPlacement(App& a, const std::string& instrument, Rating start, bool fr
   start.rd = RD_START;  // it moves a lot over the excerpts
   a.place.start = a.place.now = start;
   a.set.instrument = instrument;
-  try { poll(a); } catch (const std::exception&) {}  // the songs judged for this instrument now
-  for (auto& [id, m] : a.meta)  // the bundled lessons and demo songs (their folders) that fit as written
-    if ((m.folder == "Lessons" || m.folder == "Beginner" || m.folder == "Intermediate" || m.folder == "Advanced") &&
-        m.deleted.empty() && m.play.verdict == Playability::AsWritten && m.rating > 0)
-      a.place.candidates.push_back({id, m.rating});
+  try { poll(a); } catch (const std::exception&) {}  // the song list, before the first frame (snapshots)
+  a.place.candidates = placementSongs(a, instrument);
   nextExcerpt(a);
 }
 
@@ -1347,6 +1360,8 @@ static void placementSummary(App& a) {
     text(m != a.meta.end() ? m->second.title : d.song.id, 15, ExtraBold, p.text);
     textRight(std::to_string(d.score) + "%", 15, Black, d.score >= PLACEMENT_UP ? p.goSoft : d.score < PLACEMENT_DOWN ? p.wrong : p.text, rowsRight);
   }
+  if (!a.place.done.empty() && a.place.done.size() < PLACEMENT_EXCERPTS)  // ended early: placementNext() found nothing that way
+    text(tr("No more songs to try at this level"), 14, ExtraBold, p.muted);
   ImGui::EndChild();
   ImGui::Dummy({0, 2});
   if (primaryButton(L("Done").c_str(), "check", right - ImGui::GetCursorScreenPos().x)) {

@@ -279,6 +279,9 @@ bool beingHeld(const App& a, int ev);  // wait for me: event ev is the note bein
 // Find my level (#137): opens the first excerpt for `instrument` (made Settings::instrument until the test ends),
 // starting from `start` with its RD reset to RD_START. Never turns the mic on: the player presses Play.
 void startPlacement(App& a, const std::string& instrument, Rating start, bool fromOnboarding);
+// Its candidates for an instrument (bundled songs that fit as written, with their ratings), cached; offer the test only
+// when placementPossible(rating, placementSongs(a, id)).
+const std::vector<PlacementSong>& placementSongs(App& a, const std::string& instrument);
 void snapPlacement(App& a, const std::string& scores);  // JOHN_SNAPSHOT_OPEN=find-level[:90:40:...]: excerpts played with these scores
 
 // gui_settings.cpp: the instrument editor and Find my range (floating windows over the Settings page)

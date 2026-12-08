@@ -281,17 +281,32 @@ void findLevelStep(App& a, float w) {
     const Rank rk = rank(r.r);
     const int num = (int)std::lround(r.r);
     const std::string level = tested ? trf("Your level: %d · %s", num, rk.name.c_str()) : trf("You start at %d · %s", num, rk.name.c_str());
+    const bool can = placementPossible(r.r, placementSongs(a, id));  // no song near the rating: nothing to learn
     const bool under = iw - bw - 58 < 220;  // a phone: the button under the name, full width
-    dl->PushClipRect(o, o + ImVec2(under ? iw : iw - bw - 8, 44), true);
+    dl->PushClipRect(o, o + ImVec2(under || !can ? iw : iw - bw - 8, 44), true);
     dl->AddText(font(Black), 17, o + ImVec2(58, 1), col(p.text), (in ? instName(*in) : id).c_str());
     dl->AddText(font(ExtraBold), 13, o + ImVec2(58, 24), col(tested ? rankColor(rk.index) : p.muted), level.c_str());
     dl->PopClipRect();
-    ImGui::SetCursorScreenPos(under ? o + ImVec2(0, 56) : o + ImVec2(iw - bw, -1));
-    ImGui::PushID(id.c_str());
-    if (secondaryButton((label + "###find").c_str(), "mic", under ? iw : bw)) f.placing = id, startPlacement(a, id, r, true);
-    ImGui::PopID();
+    float h = 46;
+    if (!can) {  // instead of the button, why not
+      ImGui::SetCursorScreenPos(o + ImVec2(58, 50));
+      ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + iw - 58);
+      ImGui::PushFont(font(SemiBold), 13);
+      ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
+      ImGui::TextWrapped("%s", tr("Not enough songs at your level to test yet"));
+      ImGui::PopStyleColor();
+      ImGui::PopFont();
+      ImGui::PopTextWrapPos();
+      h = ImGui::GetCursorScreenPos().y - o.y - 4;
+    } else {
+      ImGui::SetCursorScreenPos(under ? o + ImVec2(0, 56) : o + ImVec2(iw - bw, -1));
+      ImGui::PushID(id.c_str());
+      if (secondaryButton((label + "###find").c_str(), "mic", under ? iw : bw)) f.placing = id, startPlacement(a, id, r, true);
+      ImGui::PopID();
+      if (under) h = 56 + 47;
+    }
     ImGui::SetCursorScreenPos(o);
-    ImGui::Dummy({iw, (under ? 56 + 47.0f : 46.0f) + (i + 1 < f.chosen.size() ? 10.0f : 0.0f)});
+    ImGui::Dummy({iw, h + (i + 1 < f.chosen.size() ? 10.0f : 0.0f)});
   }
   endCard();
   ImGui::Dummy({0, 8});

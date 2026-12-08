@@ -460,8 +460,13 @@ static void ratingCard(App& a, float W) {
       row(name.c_str(), provisional(it->second.rd) ? tr("Still settling: it moves faster over your first songs.") : "", vw + (fw ? fw + 16 : 0), fw ? 47 : 24, last, [&] {
         if (fw) {
           const float y = ImGui::GetCursorPosY();
+          const bool can = placementPossible(it->second.r, placementSongs(a, id));  // no song near the rating: nothing to learn
+          ImGui::BeginDisabled(!can);
           if (secondaryButton(L("Find my level").c_str(), "mic", fw)) startPlacement(a, id, it->second, false);
-          if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Play up to three short pieces along with John: the mic sets your rating. It turns on only when you press Play."));
+          ImGui::EndDisabled();
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", can ? tr("Play up to three short pieces along with John: the mic sets your rating. It turns on only when you press Play.")
+                                        : tr("Not enough songs at your level to test yet"));
           ImGui::SameLine(0, 16);
           ImGui::SetCursorPosY(y + (47 - 24) / 2);
         }

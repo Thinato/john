@@ -169,6 +169,14 @@ TEST(placement_next) {
     assert(placementNext(800, {{{"a", 400}, 90}, {{"c", 800}, 70}, {{"b", 700}, 70}}, songs).empty());
 }
 
+  // the test is offered only with a song within PLACEMENT_STEP of the rating: the desktop's lessons for an advanced player
+TEST(placement_possible) {
+    const std::vector<PlacementSong> lessons = {{"l1", 400}, {"l5", 600}, {"l8", 790}};
+    assert(placementPossible(800, lessons) && placementPossible(1090, lessons) && placementPossible(100, lessons));
+    assert(!placementPossible(1091, lessons) && !placementPossible(1200, lessons) && !placementPossible(1500, lessons));
+    assert(!placementPossible(800, {}));
+}
+
   // an excerpt stops after bar 8, or where the play order jumps back (a repeat) before that
 TEST(placement_end) {
     std::string tune = "X:1\nT:t\nM:4/4\nL:1/4\nK:D\nA|";
