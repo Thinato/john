@@ -76,3 +76,53 @@ TEST(analysis_hints) {
   auto low = importAbc("X:1\nT:low\nM:4/4\nL:1/8\nK:C\nC2 D2 E4|\n").song;
   assert(analyze(low).find("OUT OF RANGE") != std::string::npos);
 }
+
+  // song difficulty rating (#131): lessons climb in course order, folders climb, faster and harder rate higher
+TEST(song_rating) {
+  const Instrument dw = *findInstrument("whistle", "D");
+  auto file = [](const fs::path& p) { std::ifstream f(p); return fromJson(json::parse(f)); };
+  // the bundled lessons in course order: non-decreasing, at most one pair out of order
+  std::vector<int> lessons;
+  for (auto& u : lessonUnits())
+    for (auto& l : u.lessons) lessons.push_back(songRating(file(lessonsDir() / (l.id + ".json")), dw));
+  assert(lessons.size() >= 8);
+  int inversions = 0;
+  for (size_t i = 0; i < lessons.size(); i++)
+    for (size_t j = i + 1; j < lessons.size(); j++) inversions += lessons[i] > lessons[j];
+  assert(inversions <= 1 && lessons.front() >= 300 && lessons.front() <= 500 && lessons.back() <= 900);
+  // the demo songs, on every kind of instrument, stay in range; the median of each folder on the D whistle climbs
+  std::map<std::string, std::vector<int>> folders;
+  for (auto& e : fs::directory_iterator(lessonsDir().parent_path() / "demo")) {
+    Song s = file(e.path());
+    for (const char* in : {"violin", "piano", "harmonica", "guitar"}) {
+      int r = songRating(s, *findInstrument(in));
+      assert(r >= SONG_RATING_MIN && r <= SONG_RATING_MAX);
+    }
+    folders[s.folder].push_back(songRating(s, dw));
+  }
+  auto median = [&](const char* f) {
+    std::vector<int> v = folders.at(f);
+    std::sort(v.begin(), v.end());
+    return v.size() % 2 ? v[v.size() / 2] : (v[v.size() / 2 - 1] + v[v.size() / 2]) / 2;
+  };
+  assert(median("Beginner") < median("Intermediate") && median("Intermediate") < median("Advanced"));
+  // the same song: faster rates higher; no tempo plays at the default one
+  auto song = [](const std::string& body, int tempo) {
+    Song s = importAbc("X:1\nT:r\nM:4/4\nL:1/8\nK:D\n" + body).song;
+    s.tempo = tempo;
+    return s;
+  };
+  const std::string tune = "DEFG ABcd|edcB AGFE|DFAd BGEC|D8|\n";
+  assert(songRating(song(tune, 140), dw) > songRating(song(tune, 100), dw));
+  assert(songRating(song(tune, 0), dw) == songRating(song(tune, Settings{}.tempo), dw));
+  // more hard notes (a half-holed F natural) rate higher, and so do ornaments
+  assert(songRating(song("DEFG ABcd|edcB AG=FE|DFAd BGEC|D8|\n", 100), dw) > songRating(song(tune, 100), dw));
+  assert(songRating(song("DEFG ~A3d|edcB AGFE|DFAd BGEC|D8|\n", 100), dw) > songRating(song(tune, 100), dw));
+  // as the song list plays it: a tune an octave below the whistle rates like the same tune an octave up
+  assert(songRating(song("G,A,B,D G,A,B,D|G,8|\n", 100), dw) == songRating(song("GABd GABd|G8|\n", 100), dw));
+  // clamped: a long, very fast song, and one with no notes
+  std::string fast;
+  for (int i = 0; i < 64; i++) fast += "(3DFA (3dfa (3bag (3fed|";
+  assert(songRating(song(fast + "\n", 400), dw) == SONG_RATING_MAX);
+  assert(songRating(Song{}, dw) == SONG_RATING_MIN);
+}
