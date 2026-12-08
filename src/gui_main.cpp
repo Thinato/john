@@ -95,8 +95,10 @@ static Snap snapSetup(App& a) {
   sn.cursor = num("JOHN_SNAPSHOT_CURSOR", -1);
   a.snapHover = num("JOHN_SNAPSHOT_HOVER", -1);
   if (auto id = env("JOHN_SNAPSHOT_SONG"); !id.empty()) { a.follow = false; open(a, id); a.page = Screen::Practice; }
+  a.set.onboarded = a.saved.onboarded = true;  // every snapshot has a new data folder: onboarding only when asked for
   for (auto& w : list(env("JOHN_SNAPSHOT_OPEN"))) {  // the windows that became pages open their page
     if (w == "settings") a.page = Screen::Settings;
+    else if (w.rfind("onboarding", 0) == 0) openOnboarding(a, w.size() > 11 ? w.substr(11) : "");
     else if (w == "range-test") a.showRange = true, a.rangeFrom = myInstrument(a.set), a.page = Screen::Settings;
     else if (w == "add-instrument") a.addingInstrument = true, a.settingsSection = 0, a.page = Screen::Settings;
     else if (w == "delete-all") a.askDeleteAll = true, a.settingsSection = 5, a.page = Screen::Settings;  // its confirmation
@@ -327,6 +329,7 @@ int main() {
     ImGui::End();
     instrumentEditor(a);
     rangeWindow(a);
+    onboarding(a);  // over everything, until finished or skipped
     if (a.set != a.saved && !ImGui::IsAnyItemActive()) {  // save on change, once a slider drag ends
       a.saved = a.set;
       try { saveSettings(a.set); } catch (const std::exception&) {}
