@@ -693,6 +693,68 @@ static void openFolder(const fs::path& dir) {
 }
 #endif
 
+// After deleteAllData(): the app as on a first launch. Nothing that runs may write the old state back (a run being
+// recorded, the settings saved by the main loop), so stop it all and reload what the files now say.
+static void resetApp(App& a) {
+  a.audio.stop();
+  a.audio.stopMic();
+  a.listen = a.inRun = false;
+  a.rangeTake = -1;
+  a.song.reset(), a.track.reset(), a.review.reset(), a.editing.reset();
+  a.current.clear();
+  a.meta.clear();
+  a.set = a.saved = loadSettings();
+  a.progress = loadProgress();
+  a.newestSeen = {};
+  a.lastPoll = -10;  // poll() reads the songs and instruments again
+  a.addingInstrument = false;
+}
+
+// Settings > Your songs: start over. Red, at the bottom, and it asks first.
+static void deleteAllCard(App& a, float W) {
+  const Palette& p = pal();
+  beginCard("deleteAll", {W, 0});
+  ImGui::PushFont(font(Black), 20);
+  ImGui::TextUnformatted(tr("Delete all my data"));
+  ImGui::PopFont();
+  ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
+  ImGui::TextWrapped("%s", tr("Start over as if John were just installed: your songs, scores and practice days, settings and custom instruments are deleted. The lessons come back."));
+  ImGui::PopStyleColor();
+  ImGui::Dummy({0, 6});
+  static bool failed = false;
+  ImGui::BeginDisabled(a.busy);  // Import audio's worker thread is writing a song
+  if (dangerButton((tr("Delete all my data") + std::string("###deleteAll")).c_str(), "trash-2") || a.askDeleteAll) ImGui::OpenPopup("###confirmDeleteAll"), failed = false, a.askDeleteAll = false;
+  ImGui::EndDisabled();
+  if (failed) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(p.wrong), "%s", tr("Some files couldn't be deleted. Close other programs using the data folder and try again."));
+  const ImVec2 vs = ImGui::GetMainViewport()->Size;
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
+  ImGui::SetNextWindowSize({std::min(480.0f, vs.x - 24), 0});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {28, 28});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 20);
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {10, 14});
+  const bool open = ImGui::BeginPopupModal("###confirmDeleteAll", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
+  ImGui::PopStyleVar(3);
+  if (!open) { endCard(); return; }
+  drawIcon(ImGui::GetWindowDrawList(), "triangle-alert", ImGui::GetCursorScreenPos() + ImVec2(14, 14), 28, col(p.wrong));
+  ImGui::Dummy({28, 28});
+  ImGui::PushFont(font(Black), 22);
+  ImGui::TextWrapped("%s", tr("Delete all your data?"));
+  ImGui::PopFont();
+  ImGui::TextWrapped("%s", tr("Your songs, scores and practice days, settings and custom instruments will be deleted. This can't be undone."));
+  ImGui::Dummy({0, 4});
+  const float bw = (ImGui::GetContentRegionAvail().x - 10) / 2;
+  if (secondaryButton(L("Cancel").c_str(), nullptr, bw)) ImGui::CloseCurrentPopup();
+  ImGui::SameLine();
+  if (dangerButton((tr("Delete everything") + std::string("###deleteEverything")).c_str(), "trash-2", bw)) {
+    failed = !deleteAllData();
+    resetApp(a);
+    if (!failed) a.page = Screen::Home, a.settingsSection = 0;  // a fresh start; a failure stays here to say so
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndPopup();
+  endCard();
+}
+
 static void songsSection(App& a) {
   const Palette& p = pal();
   const float W = std::min(ImGui::GetContentRegionAvail().x, 860.0f);
@@ -734,6 +796,8 @@ static void songsSection(App& a) {
   ImGui::Dummy({0, 6});
   row(tr("Show every song"), tr("Also the songs that don't fit your instrument, in the song list."), 44, 26, true, [&] { toggle("##allSongs", &a.set.allSongs); });
   endCard();
+  ImGui::Dummy({0, 12});
+  deleteAllCard(a, W);
 }
 
 // The section list on the left, the chosen section on the right; App::set is saved by the main loop whenever it changes.

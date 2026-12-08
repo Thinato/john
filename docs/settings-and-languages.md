@@ -9,7 +9,9 @@
 - **Sound and metronome**: playback sound, volume, metronome, count-in and the tempo for songs without one;
 - **Microphone**: the level meter (press *Listen*; click or drag on it to move the noise gate, *Auto* sets it from your room), how close counts as in tune (cents) and the mic and speaker delay;
 - **Language**: the language and the note names;
-- **Your songs**: the data folder (with *Open folder* on the desktop) and *Show every song* in the song list.
+- **Your songs**: the data folder (with *Open folder* on the desktop), *Show every song* in the song list, and *Delete all my data*.
+
+*Delete all my data* starts over as on a first launch, after asking: it deletes your songs, scores and practice days, settings, custom instruments and techniques, then installs the lessons (and, on the web, the starter songs) again. It can't be undone. Only John's own files go: anything else you put in the data folder stays. On the desktop the MCP server uses the same folder, so the agent sees the reset too.
 
 Changes apply at once and are kept between sessions. The controls on the Practice page (hints, zoom, sound, metronome, volume, tolerance) change the same settings.
 

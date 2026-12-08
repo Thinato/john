@@ -98,5 +98,11 @@
  "My instruments": "Meus instrumentos",
  "Sheet music": "Partitura",
  "Sound and metronome": "Som e metrônomo",
+ "Delete all my data": "Apagar todos os meus dados",
+ "Start over as if John were just installed: your songs, scores and practice days, settings and custom instruments are deleted. The lessons come back.": "Comece do zero, como se o John tivesse acabado de ser instalado: suas músicas, pontuações e dias de prática, configurações e instrumentos personalizados são apagados. As lições voltam.",
+ "Some files couldn't be deleted. Close other programs using the data folder and try again.": "Alguns arquivos não puderam ser apagados. Feche outros programas que usam a pasta de dados e tente de novo.",
+ "Delete all your data?": "Apagar todos os seus dados?",
+ "Your songs, scores and practice days, settings and custom instruments will be deleted. This can't be undone.": "Suas músicas, pontuações e dias de prática, configurações e instrumentos personalizados serão apagados. Isso não pode ser desfeito.",
+ "Delete everything": "Apagar tudo",
  "Your songs": "Suas músicas"
 }

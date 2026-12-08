@@ -227,3 +227,30 @@ TEST(lesson_units) {
     for (auto [best, stars] : std::vector<std::pair<int, int>>{{0, 0}, {59, 0}, {60, 1}, {79, 1}, {80, 2}, {94, 2}, {95, 3}, {100, 3}})
       assert(lessonStars(best) == stars);
 }
+
+// Delete all my data (#127): John's files go, the bundled lessons come back as on a first launch, other files stay
+TEST(delete_all_data) {
+    installBundledSongs();
+    const std::string lesson = lessonUnits().at(0).lessons.at(0).id;
+    fs::remove(home / "songs" / (lesson + ".json"));  // a lesson the user deleted: back after the reset
+    Settings s;
+    s.tempo = 90; s.instruments = {"whistle", "violin"};
+    saveSettings(s);
+    Song mine = importAbc(JIG).song;
+    mine.id = "my-song";
+    saveSong(mine);
+    Progress p;
+    p.days = {"2026-12-01"};
+    saveProgress(p);
+    fs::create_directories(home / "instruments");
+    fs::create_directories(home / "tracks");
+    for (auto f : {"instruments/my-flute.json", "tracks/my-song.json", "techniques.json", "progress.bad.json"})
+      std::ofstream(home / f) << "{}";
+    std::ofstream(home / "notes.txt") << "not John's";
+    assert(deleteAllData());
+    assert(loadSettings() == Settings{} && loadProgress().days.empty());
+    assert(!loadSong("my-song") && loadSong(lesson));
+    for (auto f : {"instruments", "tracks", "techniques.json", "progress.bad.json", "progress.json"}) assert(!fs::exists(home / f));
+    assert(fs::exists(home / "notes.txt") && fs::exists(home / "lessons-installed.txt"));
+    fs::remove(home / "notes.txt");
+}

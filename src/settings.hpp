@@ -38,6 +38,11 @@ void saveSettings(const Settings& s);
 fs::path lessonsDir();                      // lessons/ next to the executable (release package), else the repo's
 fs::path bundled(const fs::path& rel, const fs::path& built);  // rel next to the executable if it exists, else built
 int installSongs(const fs::path& from);     // copy new songs from a bundled folder (lessons/, demo/), update untouched copies; returns new count
+int installBundledSongs();                  // installSongs() for the lessons and, on the web, the starter songs (demo/); new count
+// Delete all my data (#127): John's own files in dataDir() (songs, progress, settings, custom instruments, techniques,
+// audio tracks, install markers), then the bundled songs again: a first launch. Other files in the folder are kept.
+// False if something couldn't be removed.
+bool deleteAllData();
 
 // Lesson units (#24): lessons/units.json groups the bundled lessons, in order (kb/notes/lesson-units-file.md). Each
 // lesson's facts come from its bundled file in lessonsDir(), not the user's copy (which may be edited or deleted).

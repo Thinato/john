@@ -192,6 +192,35 @@ int installSongs(const fs::path& from) {
   return n;
 }
 
+int installBundledSongs() {
+  int n = installSongs(lessonsDir());
+#ifdef __EMSCRIPTEN__
+  n += installSongs("/demo");  // starter songs, web only: desktop users have the agent
+#endif
+  return n;
+}
+
+bool deleteAllData() {
+  const fs::path d = dataDir();
+  std::error_code ec;
+  std::vector<fs::path> gone;  // collected first: removing while iterating the folder is unspecified
+  for (auto& e : fs::directory_iterator(d, ec)) {
+    const std::string n = e.path().filename().string();
+    if (n == "songs" || n == "instruments" || n == "tracks" || n == "settings.json" || n == "progress.json" ||
+        n == "progress.bad.json" || n == "techniques.json" || n.ends_with("-installed.txt"))
+      gone.push_back(e.path());
+  }
+  bool ok = !ec;
+  for (auto& p : gone) {
+    fs::remove_all(p, ec);
+    if (ec) ok = false;
+  }
+  dataDir();  // makes songs/ again
+  reloadInstruments();  // the custom ones are gone
+  if (installBundledSongs() == 0) persist();  // installSongs persisted already if it wrote anything
+  return ok;
+}
+
 std::vector<LessonUnit> lessonUnits() {
   std::vector<LessonUnit> units;
   json j = readJson(lessonsDir() / "units.json");
