@@ -11,3 +11,7 @@ expect 'Playability on the Piano'
 expect "turn (the Piano's way to play: short roll"
 expect "grace (the Piano's way to play: cut"
 refute 'tongue (phrase start'
+# the difficulty, with the rating off: no challenge
+call diff '"method":"tools/call","params":{"name":"analyze_song","arguments":{"id":"smoke-reel"}}'
+expect 'Difficulty: [0-9][0-9]* on the D whistle'
+refute 'expected'
