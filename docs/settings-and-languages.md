@@ -23,7 +23,7 @@ With the rating on and a mic available, one optional screen follows: **Find your
 - **Language**: the language and the note names;
 - **Your songs**: the data folder (with *Open folder* on the desktop), *Show every song* in the song list, and *Delete all my data*.
 
-*Delete all my data* starts over as on a first launch, after asking: it deletes your songs, scores and practice days, settings, custom instruments and techniques, then installs the lessons (and, on the web, the starter songs) again. It can't be undone. Only John's own files go: anything else you put in the data folder stays. On the desktop the MCP server uses the same folder, so the agent sees the reset too.
+*Delete all my data* starts over as on a first launch, after asking: it empties the data folder (your songs, scores and practice days, skill ratings, settings, custom instruments and techniques, and any other file in it), installs the lessons (and, on the web, the starter songs) again and asks the first-launch questions again. It can't be undone. If `JOHN_HOME` points at your home folder or a drive's root, it refuses and deletes nothing. On the desktop the MCP server uses the same folder, so the agent sees the reset too.
 
 Changes apply at once and are kept between sessions. The controls on the Practice page (hints, zoom, sound, metronome, volume, tolerance) change the same settings.
 

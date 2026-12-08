@@ -241,16 +241,35 @@ TEST(delete_all_data) {
     saveSong(mine);
     Progress p;
     p.days = {"2026-12-01"};
+    p.ratings["whistle"] = Rating{1234, RD_START};
     saveProgress(p);
     fs::create_directories(home / "instruments");
     fs::create_directories(home / "tracks");
     for (auto f : {"instruments/my-flute.json", "tracks/my-song.json", "techniques.json", "progress.bad.json"})
       std::ofstream(home / f) << "{}";
-    std::ofstream(home / "notes.txt") << "not John's";
+    std::ofstream(home / "notes.txt") << "a file John doesn't know";  // gone too: everything goes (#148)
+    fs::create_directories(home / "omr");
+    std::ofstream(home / "omr" / "cache.bin") << "x";
     assert(deleteAllData());
-    assert(loadSettings() == Settings{} && loadProgress().days.empty());
+    const Progress after = loadProgress();
+    assert(loadSettings() == Settings{} && !loadSettings().onboarded && after.days.empty() && after.ratings.empty());
     assert(!loadSong("my-song") && loadSong(lesson));
     for (auto f : {"instruments", "tracks", "techniques.json", "progress.bad.json", "progress.json"}) assert(!fs::exists(home / f));
-    assert(fs::exists(home / "notes.txt") && fs::exists(home / "lessons-installed.txt"));
-    fs::remove(home / "notes.txt");
+    assert(!fs::exists(home / "notes.txt") && !fs::exists(home / "omr") && fs::exists(home / "lessons-installed.txt"));
+    // JOHN_HOME set to the home folder: refused, nothing deleted (both point into this test's own folder)
+    const fs::path fake = home / "me";
+    fs::create_directories(fake);
+    std::ofstream(fake / "taxes.txt") << "mine";
+#ifdef _WIN32
+    const char* HOME = "USERPROFILE";  // what homeDir() reads
+#else
+    const char* HOME = "HOME";
+#endif
+    const std::string oldHome = homeDir();
+    setenv(HOME, fake.string().c_str(), 1);
+    setenv("JOHN_HOME", fake.string().c_str(), 1);
+    const bool refused = !deleteAllData();
+    setenv("JOHN_HOME", home.string().c_str(), 1);
+    setenv(HOME, oldHome.c_str(), 1);
+    assert(refused && fs::exists(fake / "taxes.txt"));
 }

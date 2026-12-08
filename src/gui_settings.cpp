@@ -761,6 +761,8 @@ static void resetApp(App& a) {
   a.newestSeen = {};
   a.lastPoll = -10;  // poll() reads the songs and instruments again
   a.addingInstrument = false;
+  a.reviewRating.reset(), a.reviewSong = 0;
+  a.place = {};
 }
 
 // Settings > Your songs: start over. Red, at the bottom, and it asks first.
@@ -771,7 +773,7 @@ static void deleteAllCard(App& a, float W) {
   ImGui::TextUnformatted(tr("Delete all my data"));
   ImGui::PopFont();
   ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
-  ImGui::TextWrapped("%s", tr("Start over as if John were just installed: your songs, scores and practice days, settings and custom instruments are deleted. The lessons come back."));
+  ImGui::TextWrapped("%s", tr("Start over as if John were just installed: everything John saved is deleted (your songs, scores, practice days, skill ratings, settings and custom instruments) and John asks its first questions again. The lessons come back."));
   ImGui::PopStyleColor();
   ImGui::Dummy({0, 6});
   static bool failed = false;
@@ -793,7 +795,7 @@ static void deleteAllCard(App& a, float W) {
   ImGui::PushFont(font(Black), 22);
   ImGui::TextWrapped("%s", tr("Delete all your data?"));
   ImGui::PopFont();
-  ImGui::TextWrapped("%s", tr("Your songs, scores and practice days, settings and custom instruments will be deleted. This can't be undone."));
+  ImGui::TextWrapped("%s", tr("Everything John saved will be deleted: your songs, scores, practice days, skill ratings, settings and custom instruments. This can't be undone."));
   ImGui::Dummy({0, 4});
   const float bw = (ImGui::GetContentRegionAvail().x - 10) / 2;
   if (secondaryButton(L("Cancel").c_str(), nullptr, bw)) ImGui::CloseCurrentPopup();
