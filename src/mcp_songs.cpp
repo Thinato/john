@@ -1,5 +1,7 @@
 // MCP tools for songs: list, import (ABC, MusicXML), get, analyze, set techniques, update, delete bars.
 #include "mcp.hpp"
+#include "rating.hpp"
+#include <cmath>
 #include <algorithm>
 #include <fstream>
 #include <iterator>
@@ -54,16 +56,27 @@ static std::string fitText(const Playability& p) {
   return "doesn't fit: " + std::to_string(p.cost.out) + " of " + std::to_string(p.notes) + " notes out of range at best, " + where;
 }
 
+// The player's rating on this instrument when the rating is on in Settings and the instrument has one, else null.
+static const Rating* myRating(const Progress& p, const Instrument& in) {
+  auto it = p.ratings.find(in.id);
+  return loadSettings().rating && it != p.ratings.end() ? &it->second : nullptr;
+}
+
 static std::string list_songs(const json& a) {
   const Instrument in = playsOn(a);
+  const Progress prog = loadProgress();
+  const Rating* me = myRating(prog, in);
   std::map<std::string, std::string, decltype(&folderBefore)> byFolder(&folderBefore);
   for (auto& id : listSongs())
     if (auto s = loadSong(id))
       byFolder[s->folder] += "  " + id + " - " + s->title + " (" + keyName(s->key) + ", " + s->meter + ", " + instrumentLabel(*s) +
-                             "): " + fitText(playability(*s, in)) + "\n";
+                             "): " + fitText(playability(*s, in)) + ", rating " + std::to_string(songRating(*s, in)) +
+                             (me ? ", " + challengeName(challenge(me->r, songRating(*s, in))) : "") + "\n";
   std::string r;
   for (auto& [f, lines] : byFolder) r += (f.empty() ? "Unsorted" : f) + ":\n" + lines;
-  return r.empty() ? "No songs yet. Data folder: " + dataDir().string() : "Playability on the " + in.name + ":\n" + r;
+  return r.empty() ? "No songs yet. Data folder: " + dataDir().string() : "Playability on the " + in.name + ":\n" +
+                                  (me ? "Your rating on the " + in.name + ": " + std::to_string(std::lround(me->r)) + " (" + rank(std::lround(me->r)).name +
+                                            (provisional(me->rd) ? ", provisional" : "") + ")\n" : "") + r;
 }
 
 static std::string importTool(const json& a, bool xml) {  // import_abc, import_musicxml
@@ -99,7 +112,13 @@ static std::string get_song(const json& a) { return listing(mustLoad(a)); }
 static std::string analyze_song(const json& a) {
   const Song s = mustLoad(a);
   const Instrument in = playsOn(a);
-  return "Playability on the " + in.name + ": " + fitText(playability(s, in)) + "\n\n" + analyze(s, in);
+  const int sr = songRating(s, in);
+  std::string d = "Difficulty: " + std::to_string(sr) + " on the " + in.name + "\n";
+  const Progress prog = loadProgress();
+  if (const Rating* me = myRating(prog, in))
+    d += challengeName(challenge(me->r, sr)) + ", about " + std::to_string(expectedScore(me->r, sr)) + "% expected (your rating " +
+         std::to_string(std::lround(me->r)) + ")\n";
+  return "Playability on the " + in.name + ": " + fitText(playability(s, in)) + "\n" + d + "\n" + analyze(s, in);
 }
 
 static std::string set_techniques(const json& a) {

@@ -12,3 +12,7 @@ expect 'Playability on the Violin:'
 expect 'smoke-reel - Smoke Reel (D major, 4/4, D whistle): fits as written'
 call kazoo '"method":"tools/call","params":{"name":"list_songs","arguments":{"instrument":"kazoo"}}'
 expect "unknown instrument 'kazoo'"
+# the song rating, with the rating off (the default): no player rating, no challenge
+call rated '"method":"tools/call","params":{"name":"list_songs","arguments":{}}'
+expect 'D whistle): fits as written, rating [0-9]'
+refute 'Your rating'
