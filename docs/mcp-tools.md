@@ -19,10 +19,10 @@ How to set it up: see [Use it with an AI agent](../README.md#use-it-with-an-ai-a
 
 Songs:
 
-- `list_songs`: saved songs by folder, and whether each fits an instrument (see [Which songs fit](instruments.md#which-songs-fit)).
+- `list_songs`: saved songs by folder, and whether each fits an instrument (see [Which songs fit](instruments.md#which-songs-fit)). Each song shows its difficulty rating on that instrument; with the skill rating on in Settings, also your rating and rank on it and each song's challenge (Easy for you, Your level, Challenge, Too hard).
 - `import_abc`, `import_musicxml`: make a song from ABC notation or a MusicXML file.
 - `get_song`: a song as a table of notes, with bar, beat, fingering, techniques, lyrics and comments.
-- `analyze_song`: hints. Does the song fit an instrument, the best transpositions, and candidate notes for cuts, rolls, crans, slides, tonguing and breaths.
+- `analyze_song`: hints. Does the song fit an instrument, the best transpositions, and candidate notes for cuts, rolls, crans, slides, tonguing and breaths. Also the song's difficulty rating and, with the skill rating on, its challenge for you and the expected score.
 - `set_techniques`: edit techniques on notes, with a comment explaining each choice.
 - `update_song`: title, source, notes, folder, tempo, instrument, whistle or harmonica key, or transpose.
 - `delete_bars`: remove bars, for example to keep only the chorus.

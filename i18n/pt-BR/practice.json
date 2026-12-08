@@ -113,5 +113,12 @@
  "Back to songs": "Voltar às músicas",
  "PLAY": "TOQUE",
  "Hearing %s": "Ouvindo %s",
- "Partial run: not counted for your best": "Rodada parcial: não conta para o seu recorde"
+ "Partial run: not counted for your best": "Rodada parcial: não conta para o seu recorde",
+ "Partial run: rating unchanged": "Rodada parcial: pontuação inalterada",
+ "YOUR SKILL RATING": "SUA PONTUAÇÃO DE HABILIDADE",
+ "%s · provisional": "%s · provisória",
+ "You reached %s!": "Você alcançou o nível %s!",
+ "No change: this song is well below your level": "Sem mudança: esta música está bem abaixo do seu nível",
+ "Too hard to count against you": "Difícil demais para contar contra você",
+ "No change this run": "Sem mudança nesta rodada"
 }

@@ -129,5 +129,12 @@
  "written for %s": "escrita para %s",
  "Played today": "Tocada hoje",
  "Played yesterday": "Tocada ontem",
- "Played %d days ago": "Tocada há %d dias"
+ "Played %d days ago": "Tocada há %d dias",
+
+ "For you": "Para você",
+ "Songs at your level and a little above, nearest to your rating first": "Músicas do seu nível e um pouco acima, as mais próximas do seu rating primeiro",
+ "Rating, easiest first": "Rating, mais fáceis primeiro",
+ "Rating, hardest first": "Rating, mais difíceis primeiro",
+ "Rating %d · %s": "Rating %d · %s",
+ "About %d%% expected at your level": "Cerca de %d%% esperado no seu nível"
 }

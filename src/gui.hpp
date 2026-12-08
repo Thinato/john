@@ -167,6 +167,7 @@ struct App {
   std::vector<std::string> reviewTips;  // coachTips() for `review`
   std::vector<TipKind> reviewKinds;     // what each of reviewTips is about (the badges)
   SongProgress reviewBefore;            // the song's progress before the reviewed run: best, last scores
+  std::optional<RatingChange> reviewRating; double reviewSong = 0;  // the run's rateRun() and effective song rating; nullopt = rating off or not rated
   int holdK = -1;               // wait for me: order index of the note being held (holds), -1 = none
   HoldTimer hold;               // its time so far, from when it was first heard right (one stray frame doesn't end it)
   int heldMidi = 0;             // the note last held: hearing it again is not a wrong try at the next one
@@ -259,7 +260,7 @@ void drawScore(App& a, Song& s);
 // gui_practice.cpp: playback, the mic, wait-for-me and play-along
 void practiceUpdate(App& a, float dt);
 void transportBar(App& a);
-void showReview(App& a, const RunSummary& r, const SongProgress& before);  // the end-of-run review over Practice
+void showReview(App& a, const RunSummary& r, const SongProgress& before);  // the end-of-run review over Practice; rates the run (rateRun) when the rating is on
 bool beingHeld(const App& a, int ev);  // wait for me: event ev is the note being held now, or tied onto it
 
 // gui_settings.cpp: the instrument editor and Find my range (floating windows over the Settings page)
@@ -267,6 +268,11 @@ void instrumentCombo(const char* label, std::string& v, const char* none, const 
                      const std::vector<std::string>& ids = instrumentIds());
 void instrumentEditor(App& a);
 void rangeWindow(App& a);
+
+// gui_onboarding.cpp (#132): the first-launch questions, drawn over every page while !Settings::onboarded
+void onboarding(App& a);
+void openOnboarding(App& a, const std::string& step);  // JOHN_SNAPSHOT_OPEN=onboarding[:<step>]: show it on that screen
+const char* confidenceName(int level);  // 0..3, startRating()'s levels: "Just starting" .. "I'm advanced"
 
 // gui_import.cpp: Import song (ABC, MusicXML; images and PDFs on the web), Import audio (desktop)
 void importPoll(App& a);  // every frame, on any page: dropped or picked files, the image reader, the transcription

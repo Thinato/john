@@ -72,7 +72,7 @@ static void writeSnapshot(const char* snapshot, int w, int h) {
 
 // JOHN_SNAPSHOT_* (dev aid, read once and only with JOHN_SNAPSHOT): the state to snapshot, set without clicking.
 // How to snapshot each window: kb/notes/gui-snapshot-convert-full-image.md, scripts/snap.sh.
-struct Snap { int frames = 5, cursor = -1; std::vector<float> mic, level; std::optional<std::vector<int>> review; bool partial = false; };
+struct Snap { int frames = 5, cursor = -1; std::vector<float> mic, level; std::optional<std::vector<int>> review; bool partial = false, low = false; };
 
 // JOHN_SNAPSHOT_PAGE's words, in Screen order
 static const char* PAGES[] = {"home", "songs", "practice", "lessons", "import", "settings"};
@@ -95,8 +95,10 @@ static Snap snapSetup(App& a) {
   sn.cursor = num("JOHN_SNAPSHOT_CURSOR", -1);
   a.snapHover = num("JOHN_SNAPSHOT_HOVER", -1);
   if (auto id = env("JOHN_SNAPSHOT_SONG"); !id.empty()) { a.follow = false; open(a, id); a.page = Screen::Practice; }
+  a.set.onboarded = a.saved.onboarded = true;  // every snapshot has a new data folder: onboarding only when asked for
   for (auto& w : list(env("JOHN_SNAPSHOT_OPEN"))) {  // the windows that became pages open their page
     if (w == "settings") a.page = Screen::Settings;
+    else if (w.rfind("onboarding", 0) == 0) openOnboarding(a, w.size() > 11 ? w.substr(11) : "");
     else if (w == "range-test") a.showRange = true, a.rangeFrom = myInstrument(a.set), a.page = Screen::Settings;
     else if (w == "add-instrument") a.addingInstrument = true, a.settingsSection = 0, a.page = Screen::Settings;
     else if (w == "delete-all") a.askDeleteAll = true, a.settingsSection = 5, a.page = Screen::Settings;  // its confirmation
@@ -143,7 +145,7 @@ static Snap snapSetup(App& a) {
     sn.review.emplace();
     for (auto& v : list(env("JOHN_SNAPSHOT_REVIEW")))
       if (isdigit((unsigned char)v[0])) sn.review->push_back(std::atoi(v.c_str()));
-      else sn.partial |= v == "partial";  // a run that doesn't count for the best score
+      else sn.partial |= v == "partial", sn.low |= v == "low";  // a run that doesn't count for the best score; a low score
     a.page = Screen::Practice;
   }
   if (auto pg = env("JOHN_SNAPSHOT_PAGE"); !pg.empty()) {
@@ -166,7 +168,7 @@ static void snapFrame(App& a, const Snap& sn) {
       if (e.kind != Kind::Note || tiedFrom(*a.song, ev)) continue;
       const int n = (int)run.size();
       const double beats = noteBeats(*a.song, a.order, k);
-      NoteResult r{ev, n % 9 == 4 ? NoteGrade::Wrong : n % 13 == 7 ? NoteGrade::Octave : NoteGrade::Good};
+      NoteResult r{ev, n % 9 == 4 || (sn.low && n % 3) ? NoteGrade::Wrong : n % 13 == 7 ? NoteGrade::Octave : NoteGrade::Good};
       r.heard = r.grade == NoteGrade::Wrong ? e.midi - 2 : r.grade == NoteGrade::Octave ? e.midi + 12 : 0;
       r.hold = holdLength(beats, a.bpm, beats * 60 / a.bpm * (n % 6 == 5 ? 0.6 : 1));
       run.push_back(r);
@@ -327,6 +329,7 @@ int main() {
     ImGui::End();
     instrumentEditor(a);
     rangeWindow(a);
+    onboarding(a);  // over everything, until finished or skipped
     if (a.set != a.saved && !ImGui::IsAnyItemActive()) {  // save on change, once a slider drag ends
       a.saved = a.set;
       try { saveSettings(a.set); } catch (const std::exception&) {}

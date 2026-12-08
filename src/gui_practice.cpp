@@ -3,6 +3,7 @@
 // grading, and the hold length of each note in wait for me (holdLength(), progress.cpp).
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "gui.hpp"
+#include <GLFW/glfw3.h>  // glfwPostEmptyEvent: frames for the review's animation
 #include <algorithm>
 #include <cmath>
 
@@ -89,6 +90,14 @@ void showReview(App& a, const RunSummary& r, const SongProgress& before) {
   a.review = r;
   a.reviewBefore = before;
   a.reviewTips = coachTips(*a.song, r, myInstrument(a.set), 3, &a.reviewKinds);
+  // the skill rating (#133): only with the rating on and my instrument rated. A partial run comes back not counted.
+  a.reviewRating.reset();
+  if (!a.set.rating || !a.progress.ratings.count(a.set.instrument)) return;
+  const auto m = a.meta.find(a.current);
+  const int song = m != a.meta.end() && m->second.rating ? m->second.rating : songRating(*a.song, myInstrument(a.set));
+  const double tempo = a.bpm / (a.song->tempo ? a.song->tempo : Settings{}.tempo);  // songRating()'s default tempo
+  a.reviewSong = effectiveSongRating(song, tempo, a.mode == App::Wait);
+  a.reviewRating = rateRun(a.progress, a.set.instrument, a.reviewSong, r, today());
 }
 
 bool beingHeld(const App& a, int ev) {
@@ -117,8 +126,8 @@ static void endRun(App& a) {  // the song finished or the player stopped: record
   r.whole = wholeRun(*a.song, a.order, notes, myInstrument(a.set));  // a partial run isn't a best score
   const SongProgress before = songProgress(a.progress, a.current, a.set.instrument);
   recordRun(a.progress, a.current, a.set.instrument, r, today());
+  showReview(a, r, before);  // also rates the run
   try { saveProgress(a.progress); } catch (const std::exception&) {}
-  showReview(a, r, before);
 }
 
 // A run: Wait for me listens (the cursor waits on each note), Play along plays and listens, Listen only plays.
@@ -951,6 +960,7 @@ static void coachPanel(App& a, const RunSummary* live, bool compact = false) {
 }
 
 // ---------------- the end-of-run review ----------------
+constexpr float COUNT_S = 0.8f, RANKUP_S = 1.5f;  // the rating's count, then the rank-up moment
 static void star(ImVec2 c, float r, ImU32 fill) {
   ImVec2 pts[10];
   for (int i = 0; i < 10; i++) {
@@ -974,6 +984,67 @@ static void practiseBar(App& a, int barNo) {  // start a run at a bar's first no
   for (int ev : a.order)
     if (ev < (int)pos.size() && pos[ev].bar == barNo && a.song->events[ev].kind == Kind::Note) { a.sel = ev; break; }
   startRun(a);
+}
+
+static ImU32 fade(ImU32 c, float alpha) {  // c with its alpha times `alpha`
+  return (c & ~IM_COL32_A_MASK) | (ImU32(((c >> IM_COL32_A_SHIFT) & 255) * std::clamp(alpha, 0.0f, 1.0f)) << IM_COL32_A_SHIFT);
+}
+
+// The skill rating after the run (#133): a count from the rating before to after, + green / − red, the rank, why it
+// didn't move, and a rank-up moment (the badge grows in with a glow) that never blocks the buttons. t: seconds since
+// the review opened.
+static void ratingBox(const App& a, float t) {
+  const Palette& p = pal();
+  const RatingChange& c = *a.reviewRating;
+  beginBox("rating");
+  if (!c.counted) {  // a partial run: whole runs with notes always count
+    text(tr("Partial run: rating unchanged"), 15, ExtraBold, p.soft);
+    ImGui::EndChild();
+    return;
+  }
+  const long from = std::lround(c.before), to = std::lround(c.after), d = to - from;
+  const float k = std::min(t / COUNT_S, 1.0f), shown = from + (to - from) * (1 - (1 - k) * (1 - k) * (1 - k));  // ease-out
+  const Rank rk = rank(std::round(shown));
+  const ImU32 rc = rankColor(rk.index);
+  const bool up = c.rankAfter.index > c.rankBefore.index;  // a rank-down is shown quietly
+  const float u = up ? std::clamp((t - COUNT_S) / RANKUP_S, 0.0f, 1.0f) : 1;  // the rank-up moment, after the count
+  // the badge: a disc in the rank's colour; on a rank-up it grows in (overshooting a little) inside a fading glow
+  const ImVec2 o = ImGui::GetCursorScreenPos(), cen = o + ImVec2(30, 30);
+  ImGui::Dummy({60, 60});
+  float grow = 1;
+  if (up && t >= COUNT_S && u < 1) {
+    const float g = std::min(u * 3, 1.0f), s = 1.7f;  // the first third: an ease-out-back from 0.6 to 1
+    grow = 0.6f + 0.4f * (1 + (s + 1) * std::pow(g - 1, 3.0f) + s * std::pow(g - 1, 2.0f));
+    for (int i = 0; i < 3; i++) dl()->AddCircleFilled(cen, 28 + 10 * (i + 1) * u, col(fade(rc, 0.45f * (1 - u) / (i + 1))), 48);
+  }
+  dl()->AddCircleFilled(cen, 27 * grow, col(mix(p.raised, rc, 0.22f)), 48);
+  dl()->AddCircle(cen, 27 * grow, col(rc), 48, 3);
+  drawIcon(dl(), "star", cen, 26 * grow, col(rc));
+  ImGui::SameLine(0, 16);
+  ImGui::BeginGroup();
+  sectionLabel(tr("YOUR SKILL RATING"));
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 4);
+  text(std::to_string(std::lround(shown)), 30, Black, p.text);
+  if (d) {
+    ImGui::SameLine(0, 10);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 9);
+    text((d > 0 ? "+" : "−") + std::to_string(std::labs(d)), 18, Black, d > 0 ? p.goSoft : p.wrong);
+  }
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 6);
+  text(c.provisional ? trf("%s · provisional", rk.name.c_str()) : rk.name, 14, ExtraBold, rc);
+  ImGui::EndGroup();
+  // one line under it: the rank reached, or why it didn't move
+  std::string why = up ? trf("You reached %s!", c.rankAfter.name.c_str())
+                  : d ? ""
+                  : a.reviewSong <= c.before - CLAMP_GAP ? tr("No change: this song is well below your level")
+                  : a.reviewSong >= c.before + CLAMP_GAP ? tr("Too hard to count against you")
+                                                         : tr("No change this run");
+  if (!why.empty()) {
+    ImGui::PushTextWrapPos(0);
+    text(why, up ? 17 : 14, up ? Black : ExtraBold, up ? fade(rankColor(c.rankAfter.index), t >= COUNT_S ? std::min(u * 4, 1.0f) : 0) : p.soft);
+    ImGui::PopTextWrapPos();
+  }
+  ImGui::EndChild();
 }
 
 static void reviewModal(App& a) {
@@ -1020,6 +1091,16 @@ static void reviewModal(App& a) {
   }
   ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 8);
   centred(best, 14, ExtraBold, r.whole && before.plays && r.score > before.best ? p.gold : p.soft);
+  // the skill rating (only with the rating on and my instrument rated)
+  static double shownAt = 0;
+  if (ImGui::IsWindowAppearing()) shownAt = ImGui::GetTime();
+  if (a.reviewRating) {
+    const float t = float(ImGui::GetTime() - shownAt);
+    ratingBox(a, t);
+#ifndef __EMSCRIPTEN__
+    if (t < COUNT_S + RANKUP_S) glfwPostEmptyEvent();  // keep the frames coming while it moves (the loop idles otherwise)
+#endif
+  }
 
   // the score ring and the rows
   beginBox("score");
