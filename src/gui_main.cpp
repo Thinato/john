@@ -72,7 +72,7 @@ static void writeSnapshot(const char* snapshot, int w, int h) {
 
 // JOHN_SNAPSHOT_* (dev aid, read once and only with JOHN_SNAPSHOT): the state to snapshot, set without clicking.
 // How to snapshot each window: kb/notes/gui-snapshot-convert-full-image.md, scripts/snap.sh.
-struct Snap { int frames = 5, cursor = -1; std::vector<float> mic, level; std::optional<std::vector<int>> review; bool partial = false; };
+struct Snap { int frames = 5, cursor = -1; std::vector<float> mic, level; std::optional<std::vector<int>> review; bool partial = false, low = false; };
 
 // JOHN_SNAPSHOT_PAGE's words, in Screen order
 static const char* PAGES[] = {"home", "songs", "practice", "lessons", "import", "settings"};
@@ -143,7 +143,7 @@ static Snap snapSetup(App& a) {
     sn.review.emplace();
     for (auto& v : list(env("JOHN_SNAPSHOT_REVIEW")))
       if (isdigit((unsigned char)v[0])) sn.review->push_back(std::atoi(v.c_str()));
-      else sn.partial |= v == "partial";  // a run that doesn't count for the best score
+      else sn.partial |= v == "partial", sn.low |= v == "low";  // a run that doesn't count for the best score; a low score
     a.page = Screen::Practice;
   }
   if (auto pg = env("JOHN_SNAPSHOT_PAGE"); !pg.empty()) {
@@ -166,7 +166,7 @@ static void snapFrame(App& a, const Snap& sn) {
       if (e.kind != Kind::Note || tiedFrom(*a.song, ev)) continue;
       const int n = (int)run.size();
       const double beats = noteBeats(*a.song, a.order, k);
-      NoteResult r{ev, n % 9 == 4 ? NoteGrade::Wrong : n % 13 == 7 ? NoteGrade::Octave : NoteGrade::Good};
+      NoteResult r{ev, n % 9 == 4 || (sn.low && n % 3) ? NoteGrade::Wrong : n % 13 == 7 ? NoteGrade::Octave : NoteGrade::Good};
       r.heard = r.grade == NoteGrade::Wrong ? e.midi - 2 : r.grade == NoteGrade::Octave ? e.midi + 12 : 0;
       r.hold = holdLength(beats, a.bpm, beats * 60 / a.bpm * (n % 6 == 5 ? 0.6 : 1));
       run.push_back(r);
