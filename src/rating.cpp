@@ -46,8 +46,10 @@ RatingChange rateRun(Progress& p, const std::string& instrument, double songRati
   const double s = std::clamp((run.score - SCORE_ZERO) / (SCORE_FULL - SCORE_ZERO), 0.0, 1.0);
   const double d2inv = q * q * g * g * e * (1 - e), denom = 1 / (me.rd * me.rd) + d2inv;
   double delta = q / denom * g * (s - e);
-  if (songRating - me.r >= CLAMP_GAP) delta = std::max(delta, 0.0);  // too hard: no loss
-  if (me.r - songRating >= CLAMP_GAP) delta = std::min(delta, 0.0);  // too easy: no gain
+  // a loss on a harder song and a gain on an easier one fade linearly to 0 at CLAMP_GAP: no loss on a song 150+
+  // above, no gain on one 150+ below, and no jump on the way there
+  const double fade = std::clamp(1 - std::abs(songRating - me.r) / CLAMP_GAP, 0.0, 1.0);
+  if ((songRating > me.r && delta < 0) || (songRating < me.r && delta > 0)) delta = fade > 0 ? delta * fade : 0;  // no −0
   me.r += delta;
   me.rd = std::max(RD_MIN, std::sqrt(1 / denom));
   me.lastDay = today;

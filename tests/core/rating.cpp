@@ -40,6 +40,23 @@ TEST(rating_six_rules) {
     assert(p.ratings["whistle"].rd == RD_MIN);
 }
 
+  // Δ is continuous: the loss on a harder song and the gain on an easier one fade to 0 over CLAMP_GAP, no cliff
+TEST(rating_continuous) {
+    for (double rd : {RD_START, 80.0}) for (int score : {30, 60, 80, 95}) {
+      double prev = delta(1000, rd, 840, score);
+      for (int song = 841; song <= 1160; song++) {
+        double d = delta(1000, rd, song, score);
+        assert(std::abs(d - prev) < 2);  // neighbours 1 rating point apart
+        prev = d;
+      }
+    }
+    assert(std::abs(delta(1000, RD_START, 1149, 30)) < 2 && delta(1000, RD_START, 1150, 30) == 0);  // fades into the clamp
+    assert(std::abs(delta(1000, RD_START, 851, 95)) < 2 && delta(1000, RD_START, 850, 95) == 0);
+    // halfway (75 above, low score): half the plain Glicko loss; gains on harder songs aren't scaled
+    assert(delta(1000, RD_START, 1075, 30) < -30 && delta(1000, RD_START, 1075, 95) > delta(1000, RD_START, 1000, 95));
+    assert(!std::signbit(delta(1000, RD_START, 1200, 0)));  // a faded loss is +0, not −0
+}
+
   // the song rating a run is played against: slowed −375 × (1 − tempo), faster up to +100, Wait for me −200
 TEST(rating_effective_song) {
     assert(effectiveSongRating(1000, 1, false) == 1000);

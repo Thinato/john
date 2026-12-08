@@ -18,7 +18,8 @@ constexpr double RD_PROVISIONAL = 110;  // "provisional" while RD > this
 constexpr double RD_GROWTH = 12.7;      // Glicko c: RD² grows by c² per idle day, so 60 -> 250 takes a year idle
 constexpr double SONG_RD = 60;          // every song's rating is treated as this sure
 constexpr double SCORE_ZERO = 40, SCORE_FULL = 95;  // outcome s = clamp((score − 40) / 55, 0, 1): 95% is a full win
-constexpr double CLAMP_GAP = 150;       // song this far above you: no loss; this far below: no gain
+constexpr double CLAMP_GAP = 150;       // a loss on a harder song fades linearly from level to 0 at 150 above; a gain
+                                        // on an easier song likewise to 0 at 150 below
 constexpr double SLOW_PER_TEMPO = 375;  // effective song rating −375 × (1 − tempo) when slowed (60% = −150)
 constexpr double FAST_MAX = 100;        // ... +375 × (tempo − 1) when faster, up to +100
 constexpr double WAIT_FOR_ME = 200;     // ... −200 with Wait for me
@@ -61,8 +62,9 @@ struct RatingChange {
 };
 // Rates a whole run of a song on `instrument` (Settings::instrument) against songRating (effectiveSongRating()):
 // grows the RD over the idle days since lastDay (Glicko c, at most RD_START), then one Glicko-1 update with the
-// outcome s = clamp((score − 40) / 55, 0, 1) against a song with RD SONG_RD. No loss when the song is CLAMP_GAP or
-// more above the rating, no gain when it is CLAMP_GAP or more below. Sets lastDay and the day's history point (the
+// outcome s = clamp((score − 40) / 55, 0, 1) against a song with RD SONG_RD. A loss on a song above the rating is
+// scaled by 1 − gap / CLAMP_GAP (0 from 150 above), a gain on a song below likewise (0 from 150 below), so Δ is
+// continuous; gains on harder songs and losses on easier ones are not scaled. Sets lastDay and the day's history point (the
 // last run of the day wins). A partial run (!run.whole), a run with no notes or an instrument without a rating in
 // p.ratings changes nothing. Doesn't save.
 RatingChange rateRun(Progress& p, const std::string& instrument, double songRating, const RunSummary& run,
