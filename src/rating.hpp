@@ -10,6 +10,7 @@ namespace john {
 
 struct Progress;
 struct RunSummary;
+struct Song;
 
 // ---- constants (rating points; RD = rating deviation, how unsure the rating is, also in points) ----
 constexpr double RD_START = 250;        // a new rating's RD, and the most an idle RD grows back to
@@ -78,5 +79,22 @@ struct RatingChange {
 // p.ratings changes nothing. Doesn't save.
 RatingChange rateRun(Progress& p, const std::string& instrument, double songRating, const RunSummary& run,
                      const std::string& today);
+
+// ---- Find my level (#137): a placement test of up to 3 short excerpts in Play along, as a staircase ----
+constexpr int PLACEMENT_EXCERPTS = 3;    // at most this many excerpts
+constexpr int PLACEMENT_BARS = 8;        // each one: bars 1..8 (and a pickup)
+constexpr int PLACEMENT_STEP = 300;      // the next excerpt is this much harder or easier than the last one...
+constexpr int PLACEMENT_UP = 80, PLACEMENT_DOWN = 50;  // ... when it scored >= 80% or < 50%; otherwise near the rating
+struct PlacementSong { std::string id; int rating = 0; };  // a candidate: a song and its rating on my instrument
+struct PlacementRun { PlacementSong song; int score = 0; };  // an excerpt played, with its score (%)
+// The next excerpt's song id, "" when the test is over: PLACEMENT_EXCERPTS done, or no song left in the direction the
+// last result asks for. The first is the candidate nearest `rating`; after a score >= PLACEMENT_UP the one nearest the
+// last song + PLACEMENT_STEP among the harder ones, after < PLACEMENT_DOWN the one nearest − PLACEMENT_STEP among the
+// easier ones, otherwise the one nearest `rating` (the rating after the runs so far). A song is never used twice; ties
+// go to the earlier candidate.
+std::string placementNext(double rating, const std::vector<PlacementRun>& done, const std::vector<PlacementSong>& candidates);
+// Where an excerpt stops: the index into `order` (playOrder()) of the first event after bar `bars`, or of the first one
+// where the order jumps back (a repeat or a second ending) before that; order.size() when the song is that short.
+int placementEnd(const Song& s, const std::vector<int>& order, int bars = PLACEMENT_BARS);
 
 }  // namespace john

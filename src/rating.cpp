@@ -83,4 +83,34 @@ RatingChange rateRun(Progress& p, const std::string& instrument, double songRati
   return c;
 }
 
+std::string placementNext(double rating, const std::vector<PlacementRun>& done, const std::vector<PlacementSong>& candidates) {
+  if (done.size() >= PLACEMENT_EXCERPTS) return "";
+  double target = rating;
+  int dir = 0, last = 0;  // dir: +1 only harder songs than the last, -1 only easier ones
+  if (!done.empty()) {
+    last = done.back().song.rating;
+    if (done.back().score >= PLACEMENT_UP) target = last + PLACEMENT_STEP, dir = 1;
+    else if (done.back().score < PLACEMENT_DOWN) target = last - PLACEMENT_STEP, dir = -1;
+  }
+  std::string best;
+  double gap = 1e9;
+  for (auto& c : candidates) {
+    if (std::any_of(done.begin(), done.end(), [&](auto& d) { return d.song.id == c.id; })) continue;
+    if (dir && (c.rating - last) * dir <= 0) continue;
+    if (std::abs(c.rating - target) < gap) gap = std::abs(c.rating - target), best = c.id;
+  }
+  return best;
+}
+
+int placementEnd(const Song& s, const std::vector<int>& order, int bars) {
+  const std::vector<Pos> pos = positions(s);
+  int prev = 0;
+  for (int k = 0; k < (int)order.size(); k++) {
+    const int b = order[k] >= 0 && order[k] < (int)pos.size() ? pos[order[k]].bar : prev;
+    if (b > bars || b < prev) return k;
+    prev = b;
+  }
+  return (int)order.size();
+}
+
 }  // namespace john

@@ -148,3 +148,39 @@ TEST(rating_expected_and_challenge) {
     assert(challenge(1000, 1400) == Challenge::Stretch && challenge(1000, 1401) == Challenge::TooHard);
     assert(challengeName(Challenge::Level) == "Your level");
 }
+
+  // Find my level (#137): the staircase picks the next excerpt from the last result
+TEST(placement_next) {
+    const std::vector<PlacementSong> songs = {{"a", 400}, {"b", 700}, {"c", 800}, {"d", 1000}, {"e", 1100}, {"f", 1400}};
+    assert(placementNext(800, {}, songs) == "c" && placementNext(900, {}, songs) == "c");  // nearest; a tie: the earlier
+    assert(placementNext(800, {}, {}).empty());
+    // >= 80%: about 300 harder than the last song; < 50%: about 300 easier; between: near the rating after the runs
+    assert(placementNext(850, {{{"c", 800}, 80}}, songs) == "e");
+    assert(placementNext(750, {{{"c", 800}, 49}}, songs) == "a");  // 500: a 100 away, b 200
+    assert(placementNext(990, {{{"d", 1000}, 65}}, songs) == "e");  // e 110 away, c 190; d is used
+    assert(placementNext(1000, {{{"d", 1000}, 50}}, songs) == "e");
+    // up only picks harder songs, down only easier ones: nothing left that way ends the test
+    assert(placementNext(1500, {{{"f", 1400}, 95}}, songs).empty());
+    assert(placementNext(300, {{{"a", 400}, 10}}, songs).empty());
+    assert(placementNext(1000, {{{"e", 1100}, 30}}, songs) == "c");  // 800
+    assert(placementNext(1100, {{{"c", 800}, 90}, {{"e", 1100}, 90}}, songs) == "f");
+    // never a song twice, never more than PLACEMENT_EXCERPTS
+    assert(placementNext(800, {{{"c", 800}, 70}}, songs) == "b");
+    assert(placementNext(800, {{{"a", 400}, 90}, {{"c", 800}, 70}, {{"b", 700}, 70}}, songs).empty());
+}
+
+  // an excerpt stops after bar 8, or where the play order jumps back (a repeat) before that
+TEST(placement_end) {
+    std::string tune = "X:1\nT:t\nM:4/4\nL:1/4\nK:D\nA|";
+    for (int b = 1; b <= 10; b++) tune += "D E F G|";
+    Song s = importAbc(tune + "]\n").song;
+    std::vector<int> order = playOrder(s);
+    const int k = placementEnd(s, order);
+    const std::vector<Pos> pos = positions(s);
+    assert(k > 0 && k < (int)order.size() && pos[order[k - 1]].bar == 8 && pos[order[k]].bar == 9);
+    assert(pos[order[0]].bar == 0);  // the pickup is played
+    assert(placementEnd(s, order, 20) == (int)order.size());
+    Song r = importAbc("X:1\nT:t\nM:4/4\nL:1/4\nK:D\n|:D E F G|A B c d:|e4|]\n").song;  // bars 1-2 twice, then 3
+    order = playOrder(r);
+    assert(placementEnd(r, order) == 8);  // the repeat starts at the 9th note
+}
