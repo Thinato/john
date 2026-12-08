@@ -4,6 +4,7 @@
 // See kb/notes/progress-file-and-run-summary.md.
 #pragma once
 #include "catalog.hpp"
+#include "rating.hpp"
 
 namespace john {
 
@@ -88,6 +89,7 @@ struct Progress {
   std::map<std::string, std::map<std::string, SongProgress>> songs;  // song id -> instrument id -> progress
   std::vector<std::string> days;   // days with a recorded run, sorted
   std::vector<std::string> recent; // song ids, last opened or played first, at most RECENT_SONGS
+  std::map<std::string, Rating> ratings;  // instrument id -> skill rating (rating.hpp); none until onboarding sets one
   bool operator==(const Progress&) const = default;
 };
 Progress loadProgress();           // missing -> empty; a broken file is kept as progress.bad.json and reads as empty

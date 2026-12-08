@@ -153,7 +153,7 @@ john_font(lucide.ttf https://cdn.jsdelivr.net/npm/lucide-static@${LUCIDE_VERSION
 
 add_library(john_core STATIC src/song.cpp src/theory.cpp src/catalog.cpp src/settings.cpp src/i18n.cpp src/import_audio.cpp
   src/abc.cpp src/analyze.cpp src/sound.cpp src/transcribe.cpp src/miniaudio.cpp src/musicxml.cpp ${miniz_SOURCE_DIR}/miniz.c
-  src/progress.cpp)
+  src/progress.cpp src/rating.cpp)
 target_include_directories(john_core PUBLIC src ${miniaudio_SOURCE_DIR} ${miniz_SOURCE_DIR})
 target_compile_definitions(john_core PUBLIC MA_NO_ENCODING MA_NO_RESOURCE_MANAGER MA_NO_NODE_GRAPH MA_NO_ENGINE MA_NO_GENERATION)
 # transcription crunches minutes of audio; keep it fast in Debug builds too
