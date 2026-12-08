@@ -175,6 +175,22 @@ static FitLook fitLook(Playability::Verdict v) {
   return {p.line, p.soft, "x"};
 }
 
+// My skill rating on the instrument I play, when the rating is on and it has one (#134); else nothing is shown
+static std::optional<double> myRating(const App& a) {
+  if (!a.set.rating) return std::nullopt;
+  const auto it = a.progress.ratings.find(a.set.instrument);
+  return it == a.progress.ratings.end() ? std::nullopt : std::optional(it->second.r);
+}
+
+// The challenge tag's colours: Easy for you muted, Your level green, Challenge blue, Too hard orange
+static FitLook challengeLook(Challenge c) {
+  const Palette& p = pal();
+  if (c == Challenge::Easy) return {p.line, p.soft, nullptr};
+  if (c == Challenge::Level) return {mix(p.goTint, p.go, 0.15f), p.goSoft, nullptr};
+  if (c == Challenge::Stretch) return {p.infoTint, p.info, nullptr};
+  return {mix(p.panel, p.octave, 0.2f), p.octave, nullptr};
+}
+
 static ImU32 levelColor(const std::string& folder) {
   const Palette& p = pal();
   return folder == "Lessons" ? p.gold : folder == "Beginner" ? p.goSoft : folder == "Intermediate" ? p.info
@@ -273,7 +289,18 @@ static void songRow(App& a, const std::string& id, const std::string& mine, int 
   facts += " · " + trf("written for %s", writtenFor(m.in, m.deleted).c_str());
   const float tx = o.x + pad + 44 + pad, tMax = bx - pad;
   textIn(dl, font(Black), 16, {tx, o.y + 9}, tMax, p.text, m.title);
-  textIn(dl, fx, 13, {tx, o.y + 33}, tMax, p.muted, facts);
+  float fx0 = tx;  // the rating (#134): the challenge tag starts the facts line, then the song's rating (not on phones)
+  if (const auto me = myRating(a); me && m.rating > 0) {
+    const Challenge c = challenge(*me, m.rating);
+    const FitLook look = challengeLook(c);
+    const std::string tag = challengeName(c);
+    const ImVec2 ts = font(Black)->CalcTextSizeA(11, FLT_MAX, 0, tag.c_str());
+    dl->AddRectFilled({tx, o.y + 33}, {tx + ts.x + 16, o.y + 51}, look.bg, 9);
+    dl->AddText(font(Black), 11, {tx + 8, o.y + 42 - ts.y / 2}, look.ink, tag.c_str());
+    fx0 = tx + ts.x + 16 + 8;
+    if (!iconOnly) facts = std::to_string(m.rating) + " · " + facts;
+  }
+  textIn(dl, fx, 13, {fx0, o.y + 33}, tMax, p.muted, facts);
 }
 
 // After the first item of a row: the next one goes beside it if it fits, else on a new row.
@@ -284,7 +311,8 @@ static void flow(float w, float gap = 10) {
 
 static char gSearch[128] = "";
 static std::optional<std::string> gLevel;  // the level chip picked (a folder); nullopt = All levels
-static int gSort = 0;                      // Level, Recently played, Best score, Title
+static int gSort = 0;                      // Level, Recently played, Best score, Title; with the rating: easiest, hardest
+static bool gForYou = false;               // For you (#134): Your level and Challenge songs, nearest to my rating first
 
 static float switcherWidth(const std::string& name) {
   const float label = font(ExtraBold)->CalcTextSizeA(11, FLT_MAX, 0, tr("PLAYING ON")).x;
@@ -535,6 +563,19 @@ static void details(App& a, int now, bool inlined = false) {
   ImGui::TextWrapped("%s", s.source.empty() ? written.c_str() : (s.source + " · " + trf("written for %s", writtenFor(instrumentOf(s), deletedName(s)).c_str())).c_str());
   ImGui::PopStyleColor();
   ImGui::PopFont();
+  // the song's rating against mine (#134): full speed, as the run review rates it
+  if (const auto me = myRating(a); me && mit != a.meta.end() && mit->second.rating > 0) {
+    const int r = mit->second.rating;
+    const Challenge c = challenge(*me, r);
+    ImGui::PushFont(font(Black), 15);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(challengeLook(c).ink), "%s", trf("Rating %d · %s", r, challengeName(c).c_str()).c_str());
+    ImGui::PopFont();
+    ImGui::PushFont(font(ExtraBold), 13);
+    ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
+    ImGui::TextWrapped("%s", trf("About %d%% expected at your level", expectedScore(*me, r)).c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+  }
   ImGui::Dummy({0, 4});
 
   // how it fits my instrument
@@ -716,15 +757,25 @@ static void songsFilters(App& a, int total, int fit, const std::string& mine, co
   int which = a.set.allSongs;
   if (segmented("whichSongs", which, {mineL.c_str(), allL.c_str()})) a.set.allSongs = which;
   auto chipW = [](const std::string& t) { return font(ExtraBold)->CalcTextSizeA(13, FLT_MAX, 0, t.c_str(), ImGui::FindRenderedTextEnd(t.c_str())).x + 28; };
+  const bool rated = myRating(a).has_value();
+  if (!rated) gForYou = false;
+  const std::string forYou = L("For you");
+  if (rated) {
+    flow(chipW(forYou), 14);
+    if (chip(forYou.c_str(), gForYou)) gForYou = !gForYou;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Songs at your level and a little above, nearest to your rating first"));
+  }
   const std::string allLevels = L("All levels");
-  flow(chipW(allLevels), 14);
+  flow(chipW(allLevels), 14);  // For you combines with a level: a group of its own
   if (chip(allLevels.c_str(), !gLevel)) gLevel.reset();
   for (auto& f : folders) {
     const std::string label = std::string(folderName(f)) + "###level:" + f;
     flow(chipW(label), 6);
     if (chip(label.c_str(), gLevel == f)) gLevel = f;
   }
-  const char* sorts[] = {tr("Level"), tr("Recently played"), tr("Best score"), tr("Title")};
+  const char* sorts[] = {tr("Level"), tr("Recently played"), tr("Best score"), tr("Title"), tr("Rating, easiest first"), tr("Rating, hardest first")};
+  const int nSorts = rated ? 6 : 4;
+  if (gSort >= nSorts) gSort = 0;
   const char* sortL = tr("Sort");
   const float lw = font(ExtraBold)->CalcTextSizeA(13, FLT_MAX, 0, sortL).x, cw = 180;
   flow(lw + 8 + cw, 14);
@@ -739,7 +790,7 @@ static void songsFilters(App& a, int total, int fit, const std::string& mine, co
   ImGui::SetNextItemWidth(cw);
   ImGui::PushStyleColor(ImGuiCol_FrameBg, p.panel);
   if (ImGui::BeginCombo("##sort", sorts[gSort])) {
-    for (int i = 0; i < 4; i++) if (ImGui::Selectable(sorts[i], gSort == i)) gSort = i;
+    for (int i = 0; i < nSorts; i++) if (ImGui::Selectable(sorts[i], gSort == i)) gSort = i;
     ImGui::EndCombo();
   }
   ImGui::PopStyleColor();
@@ -770,13 +821,15 @@ void songsPage(App& a) {
   songsFilters(a, (int)a.ids.size(), fit, mine, folders);
   ImGui::Dummy({0, 8});
 
-  // the songs shown (mine or all, the level, the search), sorted
+  // the songs shown (mine or all, For you, the level, the search), sorted
   const std::string q = lower(gSearch);
+  const auto me = myRating(a);  // songsFilters() turned For you off when there is none
   std::vector<std::string> shown;
   for (auto& id : a.ids) {
     const App::Meta& m = a.meta[id];
     if (!a.set.allSongs && m.play.verdict == Playability::NoFit) continue;
     if (gLevel && m.folder != *gLevel) continue;
+    if (gForYou && (m.rating <= 0 || (challenge(*me, m.rating) != Challenge::Level && challenge(*me, m.rating) != Challenge::Stretch))) continue;
     if (!q.empty() && lower(m.title).find(q) == std::string::npos && lower(keyName(m.key)).find(q) == std::string::npos &&
         m.meter.find(q) == std::string::npos) continue;
     shown.push_back(id);
@@ -786,13 +839,16 @@ void songsPage(App& a) {
   if (gSort == 0) by([&](auto& x, auto& y) { return folderBefore(a.meta[x].folder, a.meta[y].folder); });
   else if (gSort == 1) by([&](auto& x, auto& y) { return prog(x).lastPlayed > prog(y).lastPlayed; });
   else if (gSort == 2) by([&](auto& x, auto& y) { return prog(x).best > prog(y).best; });
-  else by([&](auto& x, auto& y) { return lower(a.meta[x].title) < lower(a.meta[y].title); });
+  else if (gSort == 3) by([&](auto& x, auto& y) { return lower(a.meta[x].title) < lower(a.meta[y].title); });
+  else by([&](auto& x, auto& y) { return gSort == 4 ? a.meta[x].rating < a.meta[y].rating : a.meta[x].rating > a.meta[y].rating; });
+  if (gForYou) by([&](auto& x, auto& y) { return std::abs(a.meta[x].rating - *me) < std::abs(a.meta[y].rating - *me); });
+  const bool grouped = gSort == 0 && !gForYou;  // the level headers
 
   ImGui::BeginChild("rows");
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {8, 6});
   for (size_t i = 0; i < shown.size(); i++) {
     const std::string folder = a.meta[shown[i]].folder;
-    if (gSort == 0 && (i == 0 || a.meta[shown[i - 1]].folder != folder)) {  // a level's header: dot, name, count
+    if (grouped && (i == 0 || a.meta[shown[i - 1]].folder != folder)) {  // a level's header: dot, name, count
       if (i) ImGui::Dummy({0, 10});
       const auto n = std::count_if(shown.begin(), shown.end(), [&](auto& id) { return a.meta[id].folder == folder; });
       const ImVec2 o = ImGui::GetCursorScreenPos();
