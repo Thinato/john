@@ -268,6 +268,11 @@ void instrumentCombo(const char* label, std::string& v, const char* none, const 
 void instrumentEditor(App& a);
 void rangeWindow(App& a);
 
+// gui_onboarding.cpp (#132): the first-launch questions, drawn over every page while !Settings::onboarded
+void onboarding(App& a);
+void openOnboarding(App& a, const std::string& step);  // JOHN_SNAPSHOT_OPEN=onboarding[:<step>]: show it on that screen
+const char* confidenceName(int level);  // 0..3, startRating()'s levels: "Just starting" .. "I'm advanced"
+
 // gui_import.cpp: Import song (ABC, MusicXML; images and PDFs on the web), Import audio (desktop)
 void importPoll(App& a);  // every frame, on any page: dropped or picked files, the image reader, the transcription
 #ifdef __EMSCRIPTEN__

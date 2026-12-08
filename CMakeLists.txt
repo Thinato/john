@@ -165,6 +165,7 @@ endif()
 
 add_executable(john src/gui_main.cpp src/gui_panels.cpp src/gui_score.cpp src/gui_practice.cpp src/gui_settings.cpp
   src/gui_import.cpp src/gui_theme.cpp src/gui_home.cpp src/gui_lessons.cpp src/audio.cpp
+  src/gui_onboarding.cpp
   ${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp
   ${imgui_SOURCE_DIR}/imgui_tables.cpp ${imgui_SOURCE_DIR}/imgui_widgets.cpp
   ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
