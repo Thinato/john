@@ -1,0 +1,123 @@
+// Core tests: skill rating, Glicko-1 per instrument, effective song rating, ranks (rating.cpp, #130).
+#include "test.hpp"
+
+static RunSummary scored(int score) {
+  RunSummary r;
+  r.notes = 20, r.score = score;
+  return r;
+}
+// Δ of one run of a song rated `song` by a player at r/rd
+static double delta(double r, double rd, double song, int score) {
+  Progress p;
+  p.ratings["whistle"] = Rating{r, rd};
+  RatingChange c = rateRun(p, "whistle", song, scored(score), "2026-12-08");
+  assert(c.counted && std::abs(c.after - c.before - c.delta) < 1e-9 && p.ratings["whistle"].r == c.after);
+  return c.delta;
+}
+
+  // the owner's six rules (#129): too hard / too easy = the song CLAMP_GAP (150) or more above / below the player.
+  // A new player (RD 250) moves a lot; the at-level rules use a settled player (RD 80): Glicko moves a sure rating less.
+TEST(rating_six_rules) {
+    assert(delta(900, 250, 1050, 30) == 0 && delta(900, 250, 1300, 0) == 0);    // too hard, low score: no decrease
+    assert(delta(900, 80, 1050, 40) == 0);
+    assert(delta(900, 250, 1050, 95) >= 40 && delta(900, 80, 1050, 95) > 0);    // too hard, 95%: increases a lot
+    assert(delta(900, 250, 750, 30) <= -40);                                     // too easy, low score: big decrease
+    assert(delta(900, 250, 750, 95) == 0 && delta(900, 250, 500, 100) == 0);    // too easy, high score: no increase
+    assert(delta(900, 80, 750, 95) == 0);
+    double up = delta(900, 80, 900, 95), down = delta(900, 80, 900, 30);
+    assert(up > 0 && up <= 25);                                                  // at your level, high: small increase
+    assert(down < 0 && down >= -25);                                             // at your level, low: small decrease
+    // the outcome: 40% or less is a full loss, 95% or more a full win, linear between
+    assert(delta(900, 250, 900, 0) == delta(900, 250, 900, 40) && delta(900, 250, 900, 95) == delta(900, 250, 900, 100));
+    assert(std::abs(delta(900, 250, 900, 40) + delta(900, 250, 900, 95)) < 1e-9);  // even match: ±the same
+    assert(delta(900, 250, 900, 60) < 0 && delta(900, 250, 900, 70) > 0);            // 67.5% breaks even
+    // the RD shrinks with every run that counts, never below RD_MIN
+    Progress p;
+    p.ratings["whistle"] = startRating(1);
+    rateRun(p, "whistle", 900, scored(80), "2026-12-08");
+    assert(p.ratings["whistle"].rd < RD_START);
+    for (int i = 0; i < 200; i++) rateRun(p, "whistle", 900, scored(70), "2026-12-08");
+    assert(p.ratings["whistle"].rd == RD_MIN);
+}
+
+  // the song rating a run is played against: slowed −375 × (1 − tempo), faster up to +100, Wait for me −200
+TEST(rating_effective_song) {
+    assert(effectiveSongRating(1000, 1, false) == 1000);
+    assert(std::abs(effectiveSongRating(1000, 0.6, false) - 850) < 1e-9);       // 60%: −150
+    assert(std::abs(effectiveSongRating(1000, 0.6, true) - 650) < 1e-9);        // and Wait for me: −200 more
+    assert(effectiveSongRating(1000, 1, true) == 800);
+    assert(std::abs(effectiveSongRating(1000, 1.2, false) - 1075) < 1e-9);      // 120%: +75
+    assert(effectiveSongRating(1000, 1.5, false) == 1100 && effectiveSongRating(1000, 3, false) == 1100);  // at most +100
+}
+
+  // onboarding levels, ranks (rounded rating, as shown) and the provisional mark
+TEST(rating_ranks) {
+    assert(startRating(0).r == 600 && startRating(1).r == 900 && startRating(2).r == 1200 && startRating(3).r == 1500);
+    assert(startRating(0).rd == 250 && startRating(-1).r == 600 && startRating(9).r == 1500 && startRating(2).history.empty());
+    Rank b = rank(699.4), a = rank(699.5), m = rank(2400);
+    assert(b.name == "Beginner" && b.index == 0 && b.floor == 0 && b.next == 700);
+    assert(a.name == "Apprentice" && a.index == 1 && a.floor == 700 && a.next == 1000);
+    assert(rank(1000).name == "Player" && rank(1300).name == "Skilled" && rank(1600).name == "Expert");
+    assert(m.name == "Master" && m.index == 5 && m.floor == 1900 && m.next == 0 && rank(1899).index == 4);
+    assert(rank(0).index == 0 && rank(-50).index == 0);
+    assert(!provisional(110) && provisional(110.1) && provisional(RD_START) && !provisional(RD_MIN));
+    assert(setLanguage("pt-BR"));
+    assert(rank(1000).name == "Músico" && rank(100).name == "Iniciante" && rank(2000).name == "Mestre");
+    setLanguage("en");
+}
+
+  // what doesn't count: a partial run, a run with no notes, an instrument without a rating
+TEST(rating_ignored_runs) {
+    Progress p;
+    p.ratings["whistle"] = startRating(1);
+    const Progress before = p;
+    RunSummary part = scored(100);
+    part.whole = false;
+    assert(!rateRun(p, "whistle", 900, part, "2026-12-08").counted);
+    assert(!rateRun(p, "whistle", 900, RunSummary{}, "2026-12-08").counted);
+    RatingChange c = rateRun(p, "violin", 900, scored(100), "2026-12-08");
+    assert(!c.counted && c.delta == 0 && p == before);
+    // a counted run reports both ranks and the provisional mark
+    c = rateRun(p, "whistle", 1050, scored(100), "2026-12-08");
+    assert(c.counted && c.before == 900 && c.rankBefore.index == 1 && c.after > 1000 && c.rankAfter.index == 2 && c.provisional);
+}
+
+  // the RD grows back over idle days before the update (Glicko c), at most RD_START
+TEST(rating_idle_days) {
+    auto run = [](const std::string& lastDay) {
+      Progress p;
+      p.ratings["whistle"] = Rating{1000, RD_MIN, lastDay};
+      return rateRun(p, "whistle", 1000, scored(95), "2026-12-08").delta;
+    };
+    const double same = run("2026-12-08"), week = run("2026-12-01"), years = run("2020-01-01"), none = run("");
+    assert(same == none && same < week && week < years);
+    assert(std::abs(years - delta(1000, RD_START, 1000, 95)) < 1e-9);  // capped: like a new rating
+    // a year idle brings a settled RD back to about RD_START
+    assert(std::sqrt(RD_MIN * RD_MIN + RD_GROWTH * RD_GROWTH * 365) > RD_START - 1);
+    assert(run("2027-01-01") == same);  // a lastDay after today (clock moved back): no growth
+}
+
+  // history: one point per day, the rating after the day's last run; lastDay follows
+TEST(rating_history) {
+    Progress p;
+    p.ratings["whistle"] = startRating(1);
+    rateRun(p, "whistle", 900, scored(95), "2026-12-07");
+    double r1 = rateRun(p, "whistle", 900, scored(90), "2026-12-07").after;
+    const Rating& w = p.ratings["whistle"];
+    assert(w.history.size() == 1 && w.history[0].day == "2026-12-07" && w.history[0].r == r1 && w.lastDay == "2026-12-07");
+    double r2 = rateRun(p, "whistle", 900, scored(30), "2026-12-08").after;
+    assert(w.history.size() == 2 && w.history[1].day == "2026-12-08" && w.history[1].r == r2 && r2 < r1 && w.lastDay == "2026-12-08");
+}
+
+  // ratings in progress.json: a round trip, and an old file without them still loads
+TEST(rating_progress_file) {
+    std::ofstream(home / "progress.json") << R"({"songs": {"a": {"whistle": {"best": 80, "plays": 2}}}, "days": ["2026-12-01"], "recent": ["a"]})";
+    Progress old = loadProgress();
+    assert(old.ratings.empty() && old.songs["a"]["whistle"].best == 80 && old.days.size() == 1);
+    Progress p = old;
+    p.ratings["whistle"] = startRating(2);
+    p.ratings["violin"] = startRating(0);
+    rateRun(p, "whistle", 1234.5, scored(77), "2026-12-08");
+    saveProgress(p);
+    assert(loadProgress() == p);
+}
