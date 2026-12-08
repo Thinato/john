@@ -455,7 +455,21 @@ static void ratingCard(App& a, float W) {
       const Rank rk = rank(it->second.r);
       const std::string v = rk.name + "  " + std::to_string((int)std::lround(it->second.r));
       const float vw = font(Black)->CalcTextSizeA(17, FLT_MAX, 0, v.c_str()).x;
-      row(name.c_str(), provisional(it->second.rd) ? tr("Still settling: it moves faster over your first songs.") : "", vw, 24, last, [&] {
+      // Find my level (#137): only with a mic; the test opens in Practice
+      const float fw = Audio::hasMic() ? font(ExtraBold)->CalcTextSizeA(15, FLT_MAX, 0, tr("Find my level")).x + 23 + ui::touch : 0;
+      row(name.c_str(), provisional(it->second.rd) ? tr("Still settling: it moves faster over your first songs.") : "", vw + (fw ? fw + 16 : 0), fw ? 47 : 24, last, [&] {
+        if (fw) {
+          const float y = ImGui::GetCursorPosY();
+          const bool can = placementPossible(it->second.r, placementSongs(a, id));  // no song near the rating: nothing to learn
+          ImGui::BeginDisabled(!can);
+          if (secondaryButton(L("Find my level").c_str(), "mic", fw)) startPlacement(a, id, it->second, false);
+          ImGui::EndDisabled();
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", can ? tr("Play up to three short pieces along with John: the mic sets your rating. It turns on only when you press Play.")
+                                        : tr("Not enough songs at your level to test yet"));
+          ImGui::SameLine(0, 16);
+          ImGui::SetCursorPosY(y + (47 - 24) / 2);
+        }
         ImGui::PushFont(font(Black), 17);
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(rankColor(rk.index)), "%s", v.c_str());
         ImGui::PopFont();

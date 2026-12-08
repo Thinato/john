@@ -206,6 +206,20 @@ struct App {
   std::optional<int> rangeNote[2];   // each take's note, sounding MIDI (sungNote)
   std::string rangeError;
 
+  // ---- Find my level (#137, gui_practice.cpp): up to 3 excerpts in Play along that set an instrument's rating ----
+  struct Placement {
+    bool on = false;              // the test is going: Practice shows its banner, runs stop at the excerpt's end
+    bool fromOnboarding = false;  // Done and Skip go back to onboarding, else to Settings
+    bool summary = false;         // the excerpts are over: Practice shows the summary
+    bool partial = false;         // the last run didn't go from the excerpt's first note to its last: play it again
+    bool saved = false;           // the last test ended with Done and a new rating (onboarding reads it)
+    std::string instrument, before;  // the instrument tested; Settings::instrument before the test (put back after)
+    Rating start, now;            // the rating before the test (RD reset to RD_START), and after the excerpts so far
+    std::vector<PlacementSong> candidates;  // bundled songs that fit the instrument as written, with their ratings
+    std::vector<PlacementRun> done;         // the excerpts played, in order
+    int end = 0;                  // the excerpt's end in `order` (placementEnd())
+  } place;
+
   // ---- JOHN_SNAPSHOT_HOVER (gui_main.cpp): the note to hover, and the mouse position drawPaper() found for it ----
   int snapHover = -1;
   ImVec2 snapMouse{-FLT_MAX, -FLT_MAX};
@@ -262,6 +276,13 @@ void practiceUpdate(App& a, float dt);
 void transportBar(App& a);
 void showReview(App& a, const RunSummary& r, const SongProgress& before);  // the end-of-run review over Practice; rates the run (rateRun) when the rating is on
 bool beingHeld(const App& a, int ev);  // wait for me: event ev is the note being held now, or tied onto it
+// Find my level (#137): opens the first excerpt for `instrument` (made Settings::instrument until the test ends),
+// starting from `start` with its RD reset to RD_START. Never turns the mic on: the player presses Play.
+void startPlacement(App& a, const std::string& instrument, Rating start, bool fromOnboarding);
+// Its candidates for an instrument (bundled songs that fit as written, with their ratings), cached; offer the test only
+// when placementPossible(rating, placementSongs(a, id)).
+const std::vector<PlacementSong>& placementSongs(App& a, const std::string& instrument);
+void snapPlacement(App& a, const std::string& scores);  // JOHN_SNAPSHOT_OPEN=find-level[:90:40:...]: excerpts played with these scores
 
 // gui_settings.cpp: the instrument editor and Find my range (floating windows over the Settings page)
 void instrumentCombo(const char* label, std::string& v, const char* none, const std::string& whistle = "D",
