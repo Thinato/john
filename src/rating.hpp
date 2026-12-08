@@ -30,13 +30,13 @@ struct RatingPoint {
   bool operator==(const RatingPoint&) const = default;
 };
 struct Rating {                   // one instrument
-  double r = 600, rd = RD_START;  // rating and RD
+  double r = 400, rd = RD_START;  // rating and RD
   std::string lastDay;            // the day of the last run that counted, "" = none yet (RD grows from it)
   std::vector<RatingPoint> history;  // one point per day with a run that counted, oldest first
   bool operator==(const Rating&) const = default;
 };
 
-// The onboarding answer for an instrument: 0 Just starting 600, 1 I know the basics 900, 2 I play songs
+// The onboarding answer for an instrument: 0 Just starting 400, 1 I know the basics 800, 2 I play songs
 // comfortably 1200, 3 I'm advanced 1500 (out of range is clamped); RD_START, no history.
 Rating startRating(int level);
 

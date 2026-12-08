@@ -7,7 +7,8 @@ namespace john {
 
 Rating startRating(int level) {
   Rating r;
-  r.r = 600 + 300 * std::clamp(level, 0, 3);
+  static const double starts[] = {400, 800, 1200, 1500};  // the first lessons rate about 400 (song_rating test)
+  r.r = starts[std::clamp(level, 0, 3)];
   return r;
 }
 

@@ -37,7 +37,7 @@ struct Playability {
   int notes = 0;
 };
 Playability playability(const Song& s, const Instrument& in);
-// How hard the song is to play on `in`, as a rating on the players' scale (#131): 600 = just starting, 1500 = advanced.
+// How hard the song is to play on `in`, as a rating on the players' scale (#131): 400 = just starting, 1500 = advanced.
 // Mostly notes per second at the stored tempo, plus range, hard notes, ornaments, accidentals, length, meter and a
 // small nudge from the folder. Played as the song list would play it (at playability()'s shift; NoFit: its best
 // shift, the notes left out count extra). Repeats count as played. 300..2400; kb/notes/song-difficulty-rating.md.

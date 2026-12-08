@@ -69,8 +69,8 @@ TEST(rating_effective_song) {
 
   // onboarding levels, ranks (rounded rating, as shown) and the provisional mark
 TEST(rating_ranks) {
-    assert(startRating(0).r == 600 && startRating(1).r == 900 && startRating(2).r == 1200 && startRating(3).r == 1500);
-    assert(startRating(0).rd == 250 && startRating(-1).r == 600 && startRating(9).r == 1500 && startRating(2).history.empty());
+    assert(startRating(0).r == 400 && startRating(1).r == 800 && startRating(2).r == 1200 && startRating(3).r == 1500);
+    assert(startRating(0).rd == 250 && startRating(-1).r == 400 && startRating(9).r == 1500 && startRating(2).history.empty());
     Rank b = rank(699.4), a = rank(699.5), m = rank(2400);
     assert(b.name == "Beginner" && b.index == 0 && b.floor == 0 && b.next == 700);
     assert(a.name == "Apprentice" && a.index == 1 && a.floor == 700 && a.next == 1000);
@@ -86,7 +86,7 @@ TEST(rating_ranks) {
   // what doesn't count: a partial run, a run with no notes, an instrument without a rating
 TEST(rating_ignored_runs) {
     Progress p;
-    p.ratings["whistle"] = startRating(1);
+    p.ratings["whistle"] = Rating{900, RD_START};
     const Progress before = p;
     RunSummary part = scored(100);
     part.whole = false;
