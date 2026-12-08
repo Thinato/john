@@ -1,4 +1,5 @@
-// The Home page: a greeting, Continue with the latest song, the practice streak, the next lesson, recent songs.
+// The Home page: a greeting, Continue with the latest song, the practice streak, the skill rating (with the rating on),
+// the next lesson, recent songs.
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "gui.hpp"
 #include <imgui_internal.h>
@@ -202,6 +203,194 @@ static void recentSongs(App& a, float w, const std::vector<std::string>& ids) {
   endCard();
 }
 
+// ---- skill rating (#135, part of #129): only with Settings::rating on, for instruments with a Rating ----
+
+// One instrument's rating: its name, the rank in its colour, "Provisional", the number, a bar from the rank's floor
+// to the next rank (none for Master, but the same room so cards in a row stay level).
+static void ratingCard(App& a, const std::string& id, float w, float h, bool big) {
+  const Palette& p = pal();
+  const Rating& rt = a.progress.ratings.at(id);
+  const Rank rk = rank(rt.r);
+  const int r = (int)std::lround(rt.r);
+  ImGui::PushID(id.c_str());
+  beginCard("rating", {w, h});
+  const auto in = findInstrument(id, a.set.whistle, a.set.harp);
+  icon(in ? instrumentIcon(*in) : "music", 18, p.muted);
+  ImGui::SameLine(0, 8);
+  ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
+  ImGui::TextUnformatted(in ? instName(*in).c_str() : id.c_str());
+  ImGui::PopStyleColor();
+  ImGui::PushFont(font(Black), 18);
+  ImGui::PushStyleColor(ImGuiCol_Text, rankColor(rk.index));
+  ImGui::TextUnformatted(rk.name.c_str());
+  ImGui::PopStyleColor();
+  ImGui::PopFont();
+  if (provisional(rt.rd)) {
+    ImGui::SameLine(0, 10);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2);  // on the rank name's baseline (18 px text beside 16 px)
+    ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
+    ImGui::TextUnformatted(tr("Provisional"));
+    ImGui::PopStyleColor();
+  }
+  ImGui::PushFont(font(Black), big ? 52 : 36);
+  ImGui::Text("%d", r);
+  ImGui::PopFont();
+  const float bw = ImGui::GetContentRegionAvail().x;
+  const ImVec2 b = ImGui::GetCursorScreenPos() + ImVec2(0, 4);
+  ImGui::Dummy({bw, 16});
+  std::string left = " ";
+  if (rk.next) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float t = std::clamp((float)(r - rk.floor) / (rk.next - rk.floor), 0.0f, 1.0f);
+    dl->AddRectFilled(b, b + ImVec2(bw, 8), p.line, 4);
+    dl->AddRectFilled(b, b + ImVec2(std::max(8.0f, bw * t), 8), rankColor(rk.index), 4);
+    left = trf("%d to %s", rk.next - r, rank(rk.next).name.c_str());
+  }
+  ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
+  ImGui::TextUnformatted(left.c_str());
+  ImGui::PopStyleColor();
+  endCard();
+  ImGui::PopID();
+}
+
+// "8 Dec": the day and the month's short name.
+static std::string shortDate(const std::string& day) {
+  static const char* MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+  const int m = std::clamp(std::atoi(day.substr(5, 2).c_str()), 1, 12);
+  return std::to_string(std::atoi(day.substr(8, 2).c_str())) + " " + tr(MONTHS[m - 1]);
+}
+
+// The rating over time (one point per day, x by date): faint bands for the ranks in range, the line, the last point
+// labelled, a few date ticks. Fewer than two points: a hint instead.
+static void historyCard(App& a, const std::string& id, float w, float h) {
+  const Palette& p = pal();
+  const auto& hist = a.progress.ratings.at(id).history;
+  beginCard("history", {w, h});
+  ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
+  sectionLabel(tr("RATING OVER TIME"));
+  ImGui::PopStyleColor();
+  ImGui::Dummy({0, 4});
+  if (hist.size() < 2) {
+    ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
+    ImGui::TextWrapped("%s", tr("Play a whole song to see your rating move"));
+    ImGui::PopStyleColor();
+    endCard();
+    return;
+  }
+  const float cw = ImGui::GetContentRegionAvail().x, ch = h > 0 ? ImGui::GetContentRegionAvail().y : 150;
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  ImGui::Dummy({cw, ch});
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const float tickH = 20, labelW = 48;  // room for the dates under the plot and the last point's label right of it
+  const ImVec2 p0 = o + ImVec2(0, 10), p1 = o + ImVec2(cw - labelW, ch - tickH);
+  double lo = hist[0].r, hi = lo;
+  for (auto& pt : hist) lo = std::min(lo, pt.r), hi = std::max(hi, pt.r);
+  const double mid = (lo + hi) / 2, span = std::max(hi - lo, 150.0) * 1.3;
+  lo = mid - span / 2, hi = mid + span / 2;
+  const int d0 = dayNumber(hist.front().day), d1 = std::max(d0 + 1, dayNumber(hist.back().day));
+  auto X = [&](int d) { return p0.x + (p1.x - p0.x) * (d - d0) / (d1 - d0); };
+  auto Y = [&](double r) { return (float)(p1.y - (p1.y - p0.y) * (r - lo) / (hi - lo)); };
+  static const int FLOORS[] = {0, 700, 1000, 1300, 1600, 1900, 100000};  // rank() floors, then past Master
+  for (int i = 0; i < 6; i++) {
+    const double a0 = std::max<double>(FLOORS[i], lo), a1 = std::min<double>(FLOORS[i + 1], hi);
+    if (a0 >= a1) continue;
+    dl->AddRectFilled({p0.x, Y(a1)}, {p1.x, Y(a0)}, mix(p.panel, rankColor(i), 0.08f));
+    if (FLOORS[i] > lo) {
+      dl->AddLine({p0.x, Y(a0)}, {p1.x, Y(a0)}, mix(p.panel, rankColor(i), 0.4f));
+      text(dl, ExtraBold, 11, {p0.x + 4, Y(a0) - 15}, rankColor(i), rank(FLOORS[i]).name);
+    }
+  }
+  std::vector<ImVec2> pts;
+  for (auto& pt : hist) pts.push_back({X(dayNumber(pt.day)), Y(pt.r)});
+  dl->AddPolyline(pts.data(), (int)pts.size(), p.go, ImDrawFlags_None, 2.5f);
+  if (pts.size() <= 40)
+    for (auto& q : pts) dl->AddCircleFilled(q, 3, p.go);
+  dl->AddCircleFilled(pts.back(), 6.5f, p.panel);
+  dl->AddCircleFilled(pts.back(), 4.5f, rankColor(rank(hist.back().r).index));
+  const std::string n = std::to_string((int)std::lround(hist.back().r));
+  const ImVec2 ns = font(Black)->CalcTextSizeA(14, FLT_MAX, 0, n.c_str());
+  text(dl, Black, 14, {pts.back().x + 10, std::clamp(pts.back().y - ns.y / 2, o.y, p1.y - ns.y)}, p.text, n);
+  const int ticks = std::min(std::clamp((int)(cw / 120), 2, 4), d1 - d0 + 1);
+  for (int i = 0; i < ticks; i++) {
+    const int d = d0 + (int)std::lround((double)(d1 - d0) * i / (ticks - 1));
+    const std::string s = shortDate(dateOf(d));
+    const float tw = font(SemiBold)->CalcTextSizeA(12, FLT_MAX, 0, s.c_str()).x;
+    dl->AddLine({X(d), p1.y}, {X(d), p1.y + 4}, p.line);
+    text(dl, SemiBold, 12, {std::clamp(X(d) - tw / 2, o.x, p1.x - tw), p1.y + 5}, p.muted, s);
+  }
+  endCard();
+}
+
+// For you: up to 3 songs that fit my instrument near my rating, Your level first then Challenge, nearest first.
+static void forYou(App& a, float w, double me) {
+  const Palette& p = pal();
+  struct Pick { const std::string* id; Challenge c; double gap; };
+  std::vector<Pick> picks;
+  for (auto& [id, m] : a.meta) {
+    if (m.rating <= 0 || m.play.verdict == Playability::NoFit) continue;
+    const Challenge c = challenge(me, m.rating);
+    if (c == Challenge::Level || c == Challenge::Stretch) picks.push_back({&id, c, std::abs(m.rating - me)});
+  }
+  if (picks.empty()) return;
+  std::sort(picks.begin(), picks.end(), [](auto& x, auto& y) { return x.c != y.c ? x.c < y.c : x.gap < y.gap; });
+  if (picks.size() > 3) picks.resize(3);
+  heading(tr("For you"));
+  beginCard("for-you", {w, 0});
+  const float rowH = 56, inner = ImGui::GetContentRegionAvail().x;
+  for (size_t i = 0; i < picks.size(); i++) {
+    const std::string& id = *picks[i].id;
+    ImGui::PushID(id.c_str());
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    const bool pressed = ImGui::InvisibleButton("row", {inner, rowH}, ImGuiButtonFlags_EnableNav);
+    const bool hot = ImGui::IsItemHovered();
+    ImGui::PopID();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (hot) dl->AddRectFilled(o, o + ImVec2(inner, rowH), p.raised, ui::radiusSmall);
+    else if (i) dl->AddLine(o, o + ImVec2(inner, 0), p.line);
+    const bool level = picks[i].c == Challenge::Level;
+    const std::string tag = challengeName(picks[i].c);
+    const ImVec2 ts = font(Black)->CalcTextSizeA(12, FLT_MAX, 0, tag.c_str()), t0 = o + ImVec2(inner - ts.x - 32, (rowH - 26) / 2);
+    dl->AddRectFilled(t0, t0 + ImVec2(ts.x + 20, 26), level ? p.goTint : mix(p.panel, p.octave, 0.18f), 13);
+    text(dl, Black, 12, t0 + ImVec2(10, (26 - ts.y) / 2), level ? p.goSoft : p.octave, tag);
+    dl->PushClipRect(o, {t0.x - 8, o.y + rowH}, true);
+    text(dl, ExtraBold, 16, o + ImVec2(12, 9), p.text, a.meta[id].title);
+    text(dl, SemiBold, 13, o + ImVec2(12, 31), p.muted, trf("Song rating %d", a.meta[id].rating));
+    dl->PopClipRect();
+    if (pressed) practice(a, id);
+  }
+  endCard();
+}
+
+// Your rating: a card per rated instrument in my list (the practised one first), the practised one's history, For you.
+static void ratingSection(App& a, float W, float gap) {
+  std::vector<std::string> ids;
+  if (a.progress.ratings.count(a.set.instrument)) ids.push_back(a.set.instrument);
+  for (auto& i : a.set.instruments)
+    if (i != a.set.instrument && a.progress.ratings.count(i)) ids.push_back(i);
+  if (ids.empty()) return;
+  const bool practised = ids[0] == a.set.instrument, two = W >= 640;
+  heading(tr("Your rating"));
+  if (ids.size() == 1 && practised && two) {  // one instrument: its card beside its chart
+    const float cw = std::min(340.0f, (W - gap) * 0.38f), h = 212;
+    ratingCard(a, ids[0], cw, h, true);
+    ImGui::SameLine(0, gap);
+    historyCard(a, ids[0], W - gap - cw, h);
+  } else {  // a row of compact cards (stacked on a phone), the chart under them
+    const int per = two ? std::min((int)ids.size(), 3) : 1;
+    const float cw = (W - gap * (per - 1)) / per;
+    for (size_t i = 0; i < ids.size(); i++) {
+      if (i % per) ImGui::SameLine(0, gap);
+      else if (i) ImGui::Dummy({0, 6});
+      ratingCard(a, ids[i], cw, 0, ids.size() == 1);
+    }
+    if (practised) {
+      ImGui::Dummy({0, 6});
+      historyCard(a, ids[0], W, 0);
+    }
+  }
+  if (practised) forYou(a, W, a.progress.ratings.at(ids[0]).r);
+}
+
 void homePage(App& a) {
   const std::time_t now = std::time(nullptr);
   const int hour = std::localtime(&now)->tm_hour;
@@ -225,6 +414,7 @@ void homePage(App& a) {
     else ImGui::Dummy({0, 6});
   }
   streakCard(a, hasHero && two ? W - gap - heroW : W, hasHero && two ? cardH : 0);
+  if (a.set.rating) ratingSection(a, W, gap);
 
   // Your path: the first lesson without a star
   if (!lessons.empty()) {
