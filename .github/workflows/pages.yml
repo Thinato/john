@@ -40,6 +40,10 @@ jobs:
           cp build-web/john.js build-web/john.wasm build-web/john.data site/
           cp -R build-web/omr site/
           cp build-web/john.html site/index.html
+          # Pages caches every file for 10 minutes under its name: a versioned URL makes each load fetch one matching
+          # john.js/wasm/data set (shell.html passes the version on to the other two), #148
+          sed -i "s/src=\"\{0,1\}john\.js/&?v=${GITHUB_SHA::12}/" site/index.html
+          grep -q "john\.js?v=${GITHUB_SHA::12}" site/index.html
 
       - uses: actions/configure-pages@v6
 

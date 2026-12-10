@@ -1,18 +1,18 @@
 ---
-title: Delete all my data removes a fixed list of John's files - a new file in the data folder must join that list
-tags: [data, settings, web, reset, songs]
+title: Delete all my data empties the whole data folder, except a home folder or a drive root, and resets App state
+tags: [data, settings, web, reset, songs, rating]
 ---
 
-# Delete all my data: a fixed list of files
+# Delete all my data: the whole folder
 
 ## Context
-Adding a new file or folder under `dataDir()` (like `progress.json` or `tracks/` were), or touching `deleteAllData()` in `src/settings.cpp` or its Settings card (`deleteAllCard()`, `resetApp()` in `src/gui_settings.cpp`), #127.
+Adding a new file or folder under `dataDir()`, new `App` state that is saved to disk or drives a flow, or touching `deleteAllData()` in `src/settings.cpp` or its Settings card (`deleteAllCard()`, `resetApp()` in `src/gui_settings.cpp`), #127, #148.
 
 ## Rule
-`deleteAllData()` removes only names it knows: `songs/`, `instruments/`, `tracks/`, `settings.json`, `progress.json`, `progress.bad.json`, `techniques.json` and every `*-installed.txt` marker. A new file John writes in the data folder gets its name added there and to the `delete_all_data` test in `tests/core/settings.cpp`. Then it calls `installBundledSongs()` (lessons, plus `/demo` on the web; the same call `main()` of both executables makes) and persists to IndexedDB once. The GUI then runs `resetApp()`: stops playback and the mic, closes the song, reloads settings and progress from the now-empty files and lets `poll()` read songs and instruments again. A new piece of `App` state that is saved to disk (like `progress`) must be reset there too, or the main loop writes the old values back.
+`deleteAllData()` removes every entry in the data folder, files John doesn't know included (#148). The user said it "should literally delete all user's data": the skill ratings (`progress.json`), the `onboarded` flag (`settings.json`) and anything added later go with no list to keep up. It refuses (returns false, deletes nothing) when the folder is the home folder or a drive's root. Then it calls `installBundledSongs()` (lessons, plus `/demo` on the web) and persists to IndexedDB once. The GUI then runs `resetApp()`: stops playback and the mic, closes the song, reloads settings and progress, clears the run's rating change and Find my level (`a.place`), and lets `poll()` read songs and instruments again. With `onboarded` false, onboarding starts again by itself. A new piece of `App` state that is saved to disk or belongs to a flow must be reset there too, or the main loop writes the old values back.
 
 ## Why
-`JOHN_HOME` can point anywhere, even a folder with the user's other files, so deleting the whole folder is not safe. The markers must go, or `installSongs()` treats the lessons as deleted by the user and doesn't bring them back.
+`JOHN_HOME` can point anywhere. The guard stops the worst case (the home folder or `/`), and the default `~/Documents/John` and the web's `/john` hold only John's files. The `*-installed.txt` markers go too, so `installSongs()` brings the lessons back instead of treating them as deleted by the user.
 
 ## How to apply
-Check the reset with `scripts/snap.sh out.png JOHN_SNAPSHOT_OPEN=delete-all` (the confirmation) and the core test; the reset itself needs a click in the real app.
+Check the reset with `scripts/snap.sh out.png JOHN_SNAPSHOT_OPEN=delete-all` (the confirmation) and the `delete_all_data` core test, which also covers the home folder guard. The reset itself needs a click in the real app.

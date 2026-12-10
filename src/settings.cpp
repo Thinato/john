@@ -203,13 +203,12 @@ int installBundledSongs() {
 bool deleteAllData() {
   const fs::path d = dataDir();
   std::error_code ec;
+  // Everything in the folder, not only the files John knows (#148). Never a home folder or a drive's root, where
+  // JOHN_HOME might point: that would delete the user's other files.
+  const fs::path real = fs::weakly_canonical(d, ec);
+  if (ec || real == fs::weakly_canonical(homeDir(), ec) || real == real.root_path()) return false;
   std::vector<fs::path> gone;  // collected first: removing while iterating the folder is unspecified
-  for (auto& e : fs::directory_iterator(d, ec)) {
-    const std::string n = e.path().filename().string();
-    if (n == "songs" || n == "instruments" || n == "tracks" || n == "settings.json" || n == "progress.json" ||
-        n == "progress.bad.json" || n == "techniques.json" || n.ends_with("-installed.txt"))
-      gone.push_back(e.path());
-  }
+  for (auto& e : fs::directory_iterator(d, ec)) gone.push_back(e.path());
   bool ok = !ec;
   for (auto& p : gone) {
     fs::remove_all(p, ec);

@@ -11,7 +11,14 @@
 </head>
 <body>
   <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
-  <script>var Module = { canvas: document.getElementById('canvas') };</script>
+  <script>
+    // john.wasm and john.data get the version john.js was loaded with (the Pages workflow adds ?v=<commit>), so a
+    // cached file from an older deploy is never mixed with a newer one (#148)
+    var Module = {
+      canvas: document.getElementById('canvas'),
+      locateFile: (f, dir) => dir + f + new URL(document.querySelector('script[src*="john.js"]').src).search,
+    };
+  </script>
   {{{ SCRIPT }}}
 </body>
 </html>
