@@ -38,6 +38,7 @@ struct Settings {
 Settings loadSettings();                    // missing keys -> defaults; unreadable file -> all defaults
 void saveSettings(const Settings& s);
 fs::path lessonsDir();                      // lessons/ next to the executable (release package), else the repo's
+fs::path demoDir();                         // demo/ (the starter songs), found the same way
 fs::path bundled(const fs::path& rel, const fs::path& built);  // rel next to the executable if it exists, else built
 int installSongs(const fs::path& from);     // copy new songs from a bundled folder (lessons/, demo/), update untouched copies; returns new count
 int installBundledSongs();                  // installSongs() for the lessons and, on the web, the starter songs (demo/); new count

@@ -175,7 +175,7 @@ target_link_libraries(john PRIVATE john_core)
 if(EMSCRIPTEN)
   # john.html/.js/.wasm/.data. Fonts, lessons/, demo/, i18n/ and instruments/ are bundled in john.data, the data folder lives in IndexedDB
   # (web/pre.js), audio is miniaudio's Web Audio backend. No MCP server, no tests.
-  target_compile_definitions(john_core PRIVATE JOHN_LESSONS="/lessons" JOHN_I18N="/i18n" JOHN_INSTRUMENTS="/instruments")
+  target_compile_definitions(john_core PRIVATE JOHN_LESSONS="/lessons" JOHN_DEMO="/demo" JOHN_I18N="/i18n" JOHN_INSTRUMENTS="/instruments")
   target_compile_definitions(john PRIVATE JOHN_FONTS="/fonts")
   set(preload_fonts "")
   foreach(f ${UI_FONTS})
@@ -250,7 +250,8 @@ if(EMSCRIPTEN)
 endif()
 
 # the checkout's paths go only to the files that use them, so ccache can share the other objects between worktrees
-set_property(SOURCE src/settings.cpp APPEND PROPERTY COMPILE_DEFINITIONS JOHN_LESSONS="${CMAKE_SOURCE_DIR}/lessons")
+set_property(SOURCE src/settings.cpp APPEND PROPERTY COMPILE_DEFINITIONS JOHN_LESSONS="${CMAKE_SOURCE_DIR}/lessons"
+             JOHN_DEMO="${CMAKE_SOURCE_DIR}/demo")
 set_property(SOURCE src/i18n.cpp APPEND PROPERTY COMPILE_DEFINITIONS JOHN_I18N="${CMAKE_SOURCE_DIR}/i18n")
 set_property(SOURCE src/catalog.cpp APPEND PROPERTY COMPILE_DEFINITIONS JOHN_INSTRUMENTS="${CMAKE_SOURCE_DIR}/instruments")
 set_property(SOURCE src/gui_theme.cpp APPEND PROPERTY COMPILE_DEFINITIONS JOHN_FONTS="${CMAKE_BINARY_DIR}")

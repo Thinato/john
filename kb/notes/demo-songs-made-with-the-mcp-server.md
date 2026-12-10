@@ -1,12 +1,12 @@
 ---
-title: Demo songs (demo/) are made with john-mcp from public-domain sources and installed on the web only
+title: Demo songs (demo/) are made with john-mcp from public-domain sources and installed on desktop and web
 tags: [demo, songs, web, mcp, abc, thesession, copyright]
 ---
 
 # Making the demo songs
 
 ## Context
-Adding or fixing a starter song in `demo/` (#20). The folder is bundled only in the web build (`--preload-file .../demo@/demo` in `CMakeLists.txt`) and installed by `installSongs("/demo")` in `main()` of `src/gui_main.cpp`; desktop users have the agent instead.
+Adding or fixing a starter song in `demo/` (#20). The folder ships everywhere: in `john.data` on the web (`--preload-file .../demo@/demo`), next to the apps in a release package, the repo's in a dev build (`demoDir()`, `JOHN_DEMO`). `installBundledSongs()` installs it on every start (#147): the skill rating needs songs above the lessons for Find my level and For you.
 
 ## Rule
 Each file is a song saved by `john-mcp`, not hand-written JSON: run the built server with `JOHN_HOME` set to a temp folder, drive it over stdin JSON-RPC (one request per line, as in `tests/mcp_smoke.sh`), `import_abc` (with `id`, `source`, `instrument`, `folder`), `update_song` tempo, `analyze_song`, `set_techniques` with a short "why" comment on every ornamented note, `update_song` notes, then copy `songs/<id>.json`. Only traditional or public-domain melodies; `source` names the thesession.org setting URL or the composer and date.

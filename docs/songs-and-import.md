@@ -84,4 +84,8 @@ On the web, songs are kept in the browser (see [Web version](web.md)).
 
 Lessons 5 and 7 are public-domain tunes. The rest are original exercises.
 
+## Starter songs
+
+`demo/` holds a dozen traditional and public-domain tunes in three folders, Beginner, Intermediate and Advanced, on the desktop and on the web. They are installed with the lessons, the same way: delete one and it stays deleted, and copies you haven't changed are updated with John. With the skill rating on, they give *Find my level* and *For you* songs above the lessons.
+
 The lessons and the starter songs also come in Portuguese: see [Settings and languages](settings-and-languages.md#translated-songs).
