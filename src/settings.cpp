@@ -93,6 +93,14 @@ fs::path lessonsDir() {
 #endif
 }
 
+fs::path demoDir() {
+#ifdef JOHN_DEMO
+  return bundled("demo", JOHN_DEMO);
+#else
+  return {};
+#endif
+}
+
 // A bundled song that gained lyrics after the user installed it: copy them into the user's copy, but only while that
 // copy has no lyrics of its own and the same notes up to a transposition (the same lengths in order and one constant
 // midi difference, so a song moved with "Play in key" still gets them). A copy whose notes were edited is left alone.
@@ -193,11 +201,8 @@ int installSongs(const fs::path& from) {
 }
 
 int installBundledSongs() {
-  int n = installSongs(lessonsDir());
-#ifdef __EMSCRIPTEN__
-  n += installSongs("/demo");  // starter songs, web only: desktop users have the agent
-#endif
-  return n;
+  const int n = installSongs(lessonsDir());
+  return n + installSongs(demoDir());  // and the starter songs, on desktop too since #147 (the skill rating needs them)
 }
 
 bool deleteAllData() {

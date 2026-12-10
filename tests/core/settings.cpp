@@ -136,7 +136,7 @@ TEST(bundled_songs) {
     assert(lessonsDir().filename() == "lessons");  // installSongs keeps using lessons-installed.txt
     // demo/ (web starter songs): every song loads, has notes, a source and a folder, and fits its instrument
     int demos = 0;
-    for (auto& e : fs::directory_iterator(lessonsDir().parent_path() / "demo")) {
+    for (auto& e : fs::directory_iterator(demoDir())) {
       std::ifstream f(e.path());
       Song b = fromJson(json::parse(f));
       assert(!b.events.empty() && !b.notes.empty() && !b.source.empty() && !b.folder.empty() && translated(b));
@@ -146,6 +146,13 @@ TEST(bundled_songs) {
       demos++;
     }
     assert(demos >= 12);
+    // installBundledSongs() installs them on every platform (#147); a starter song you delete stays deleted
+    installBundledSongs();
+    const std::string first = fs::directory_iterator(demoDir())->path().stem().string();
+    for (auto& e : fs::directory_iterator(demoDir())) assert(loadSong(e.path().stem().string()));
+    assert(fs::exists(dataDir() / "demo-installed.txt"));
+    fs::remove(dataDir() / "songs" / (first + ".json"));
+    assert(installBundledSongs() == 0 && !loadSong(first));
 }
 
   // settings: no file -> defaults; round trip; missing keys -> defaults; garbage -> all defaults

@@ -141,7 +141,7 @@ TEST(instrument_profiles) {
     assert(findInstrument("whistle", "c")->low == 60 && findInstrument("whistle", "c")->name == "C whistle" && findInstrument("whistle", "bb")->key == "Bb");
     assert(findInstrument("harmonica", "D", "a")->low == 57 && !findInstrument("harmonica", "D", "c#"));  // only the listed harps
     // songs saved before #85 load and save back unchanged (no instrument_name for built-ins)
-    for (const fs::path& d : {lessonsDir(), lessonsDir().parent_path() / "demo"})
+    for (const fs::path& d : {lessonsDir(), demoDir()})
       for (auto& e : fs::directory_iterator(d)) {
         if (e.path().filename() == "units.json") continue;  // lesson units, not a song
         std::ifstream f(e.path());

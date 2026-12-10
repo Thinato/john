@@ -92,7 +92,7 @@ TEST(song_rating) {
   assert(inversions <= 1 && lessons.front() >= 300 && lessons.front() <= 500 && lessons.back() <= 900);
   // the demo songs, on every kind of instrument, stay in range; the median of each folder on the D whistle climbs
   std::map<std::string, std::vector<int>> folders;
-  for (auto& e : fs::directory_iterator(lessonsDir().parent_path() / "demo")) {
+  for (auto& e : fs::directory_iterator(demoDir())) {
     Song s = file(e.path());
     for (const char* in : {"violin", "piano", "harmonica", "guitar"}) {
       int r = songRating(s, *findInstrument(in));

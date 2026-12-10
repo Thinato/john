@@ -9,7 +9,7 @@ tags: [gui, testing, snapshot, sips, verification, mic, range, lyrics]
 Checking a GUI change visually (no screenshots of the user's screen are allowed), including windows and states you would normally reach by clicking: Settings, the instrument editor, Find my range, Import song, a note's tooltip, the play-along cursor, mic marks.
 
 ## Rule
-`scripts/snap.sh <out.png> [VAR=value...]` runs `build/john` with `JOHN_SNAPSHOT`, a fresh data folder (bundled lessons plus the `demo/` songs, at the same path every run: `$TMPDIR/john-snap/<out name>`) unless you pass `JOHN_HOME=<dir>`, and converts the whole `.tga` (kept next to the PNG) with `sips`. The `JOHN_SNAPSHOT_*` variables are read once in `snapSetup()` (`src/gui_main.cpp`), only when `JOHN_SNAPSHOT` is set:
+`scripts/snap.sh <out.png> [VAR=value...]` runs `build/john` with `JOHN_SNAPSHOT`, a fresh data folder (John installs the lessons and `demo/` songs into it on start, at the same path every run: `$TMPDIR/john-snap/<out name>`) unless you pass `JOHN_HOME=<dir>`, and converts the whole `.tga` (kept next to the PNG) with `sips`. The `JOHN_SNAPSHOT_*` variables are read once in `snapSetup()` (`src/gui_main.cpp`), only when `JOHN_SNAPSHOT` is set:
 
 | Variable | Effect |
 |---|---|
